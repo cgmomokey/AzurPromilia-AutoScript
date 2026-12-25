@@ -45,6 +45,12 @@ CFG = os.path.join(HERE, "界面配置.json")
 #   配置里为空时用默认地址，配置里填了其它地址则以配置为准。
 TIP_URL_DEFAULT = "https://ifdian.net/a/momokey"
 
+# ★ F455（2026-12-26 老板「公开版标题栏加个版本号 v1.01」）：窗口标题统一从这里取。
+#   单实例判定（_find_app_window）按 APP_TITLE_PREFIX 前缀认窗口——以后升版本只改
+#   APP_TITLE，别再往 FindWindowW 里写死字符串，否则"只留一个面板"就会失效。
+APP_TITLE = "蓝源扫图助手 v1.01"
+APP_TITLE_PREFIX = "蓝源扫图助手"
+
 # ★ 2026-12-09（老板「UI 的地图很卡」）：限制 OpenCV 线程数。
 #   实测 mapcore 首次全局搜索：默认 16 线程 1090ms、2 线程 342ms、1 线程 505ms
 #   ——线程多了反而慢（同步开销 > 并行收益），还会把 16 核全占满，
@@ -1157,7 +1163,7 @@ class App(object):
 
     # ---------- 界面 ----------
     def _build(self):
-        self.root.title("蓝源扫图助手")
+        self.root.title(APP_TITLE)      # F455：标题栏显示版本号
         # ★ 2026-12-21 老板「把这张图做成蓝源扫图助手的 UI 图标」：
         #   图标放在 fly_sweep/assets/app_ui.ico（由 Downloads\UI头像.jpg 生成，
         #   多尺寸 16~256，等比镜像补边成方图）。default= 一并给上，任务栏/Alt+Tab
@@ -1232,7 +1238,7 @@ class App(object):
         self.nb.pack(fill="both", expand=True)
 
         # ★ F314（老板「ui助手界面加个上下的滑动条，现在下方的地图文字看不见」）：
-        #   运行页整体套 Canvas + 竖直滚动条（照抄模组开关页 _build_tab_switch 的成熟范式）。
+        #   运行页整体套 Canvas + 竖直滚动条（沿用开发者版模组开关页的成熟范式）。
         #   地图本体已经挪成 root 浮层，右栏不再吃高度；但参数区+按钮+说明在小窗口下仍会超出，
         #   所以运行页保留滚动条兜底。
         _rout = ttk.Frame(self.nb)
@@ -1411,12 +1417,11 @@ class App(object):
         self.status = ttk.Label(self.root, text="就绪", anchor="w", padding=(12, 4))
         self.status.pack(fill="x", side="bottom")
 
-        # 其余页签：运行数据（原第一页黑框日志）/ 模组开关 / 功能台账 / 脚本分区
-        self._build_tab_log()          # 页签2：运行数据（黑框日志）
-        self._build_tab_switch()
-        self._build_tab_feat()
-        self._build_tab_scripts()
-        self._build_tab_dev()          # 页签6：开发备忘（DEV_NOTES + 当日任务日志）
+        # ★ F455（2026-12-26 老板「公开版把不需要的模组开关、台账、脚本区分、开发备忘删掉」）：
+        #   公开版只留两页 ——「运行」「运行数据」。开发者版的四个页签（模组开关 / 功能台账 /
+        #   脚本分区 / 开发备忘）连同其构建方法、页签回调一并裁掉：界面更干净，也不把
+        #   DEV_NOTES、脚本清单这类内部台账入口暴露给玩家。
+        self._build_tab_log()          # 页签2：运行数据（黑框日志，公开版唯一的第二页）
         self._panel_status()
 
         self._top()
@@ -1429,8 +1434,8 @@ class App(object):
         # 地图现在就在第一页：开界面即画一帧；切回运行页再画一次（挂机中新闪光立刻可见）
         try:
             self.nb.bind("<<NotebookTabChanged>>", self._map_on_tab)
-            # 切到「开发备忘」页签时重读一次盘上文件（add="+" 追加，不覆盖地图回调）
-            self.nb.bind("<<NotebookTabChanged>>", self._dev_on_tab, add="+")
+            # ★ F455：公开版没有「开发备忘」页，_dev_on_tab 的追加绑定随页签一并移除，
+            #   这里只留地图页回调（切页即重画地图）。
         except Exception:
             pass
         self.root.after(220, self._map_schedule)
@@ -3567,75 +3572,7 @@ class App(object):
         self.root.destroy()
 
 
-    # ================= 页签2：模组开关 =================
-    def _build_tab_switch(self):
-        tab = ttk.Frame(self.nb, padding=6)
-        self.nb.add(tab, text="  模组开关  ")
-        canvas = tk.Canvas(tab, highlightthickness=0)
-        sb = ttk.Scrollbar(tab, orient="vertical", command=canvas.yview)
-        inner = ttk.Frame(canvas)
-        inner.bind("<Configure>",
-                   lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas.create_window((0, 0), window=inner, anchor="nw")
-        canvas.configure(yscrollcommand=sb.set)
-        canvas.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
-
-        hdr = ttk.Frame(inner, padding=(8, 6, 8, 2))
-        hdr.pack(fill="x")
-        for t, w in (("", 2), ("开关", 24), ("源码默认", 10),
-                     ("面板值", 10), ("", 10), ("说明", 40)):
-            ttk.Label(hdr, text=t, width=w).pack(side="left")
-
-        groups = {}
-        for it in self.pdata.get("switches", []):
-            groups.setdefault(it.get("group", "其他"), []).append(it)
-        # ★ F390（2026-12-23 老板）：定时一键扫荡已迁到「运行」页「开始」下方的大按钮面板，
-        #   模组开关页这里不再重复建（同一份配置只能有一个操控入口，避免两处值打架）。
-
-        for gname, items in groups.items():
-            box = ttk.LabelFrame(inner, text=" " + gname + " ", padding=(8, 4))
-            box.pack(fill="x", padx=8, pady=4)
-            for it in items:
-                self._switch_row(box, it)
-        if not groups:
-            ttk.Label(inner, text="读不到 fly_sweep\\panel_data.json 的 switches 清单。",
-                      foreground="#b00").pack(anchor="w", padx=10, pady=8)
-
-        bar = ttk.Frame(inner, padding=(8, 8))
-        bar.pack(fill="x")
-        ttk.Button(bar, text="保存开关", command=self.save_switches).pack(side="left")
-        ttk.Button(bar, text="跑自检 check_funcs",
-                   command=lambda: self._run_py("check_funcs.py")).pack(side="left", padx=6)
-        ttk.Button(bar, text="台账体检 feat_audit",
-                   command=lambda: self._run_py("feat_audit.py")).pack(side="left")
-        ttk.Label(inner, text="勾选后点「保存开关」写入 panel_config.json；"
-                             "下次点「开始」跑 fly_sweep.py 时按同名全局开关生效。",
-                  foreground="#555").pack(anchor="w", padx=10, pady=(0, 10))
-
-    def _switch_row(self, parent, it):
-        key = it["key"]
-        row = ttk.Frame(parent)
-        row.pack(fill="x", pady=1)
-        cur = self.pcfg.get(key, None)
-        src = self.pdefaults.get(key, it.get("default"))
-        if it.get("type") == "int":
-            var = tk.StringVar(value=str(cur if cur is not None else src))
-            ttk.Label(row, text=it.get("label", key), width=24, anchor="w").pack(side="left")
-            ttk.Label(row, text=str(src), width=10).pack(side="left")
-            ttk.Entry(row, textvariable=var, width=8).pack(side="left")
-            self.pvars[key] = ("int", var)
-        else:
-            var = tk.BooleanVar(value=bool(cur if cur is not None else src))
-            tk.Checkbutton(row, text=it.get("label", key), variable=var, anchor="w",
-                           width=22, font=("微软雅黑", 10)).pack(side="left")
-            ttk.Label(row, text=str(src), width=10).pack(side="left")
-            tk.Label(row, text="面板已改" if (cur is not None and cur != src) else "",
-                     fg="#b26a00", width=10).pack(side="left")
-            self.pvars[key] = ("bool", var)
-        ttk.Label(row, text=it.get("note", ""),
-                  foreground="#555").pack(side="left", padx=6)
-
+    # ★ F455：公开版不建「模组开关」页签（_build_tab_switch / _switch_row 已随裁剪移除）。
     def save_switches(self):
         out = {}
         bad = []
@@ -5547,114 +5484,8 @@ class App(object):
         self.status.configure(
             text="已清掉世界(%.0f, %.0f) 附近这一整簇：%d 个图标点、共 %d 条记录" % (wx, wy, len(pts), n))
 
-    # ================= 页签3：功能台账 =================
-    def _build_tab_feat(self):
-        tab = ttk.Frame(self.nb, padding=6)
-        self.nb.add(tab, text="  功能台账  ")
-        top = ttk.Frame(tab)
-        top.pack(fill="x", pady=(0, 4))
-        ttk.Label(top, text="状态：").pack(side="left")
-        self.f_status = tk.StringVar(value="全部")
-        cb = ttk.Combobox(top, textvariable=self.f_status, width=8, state="readonly",
-                          values=["全部", "生效", "作废", "被取代"])
-        cb.pack(side="left")
-        cb.bind("<<ComboboxSelected>>", lambda e: self.fill_feat())
-        ttk.Label(top, text="   关键词：").pack(side="left")
-        self.f_kw = tk.StringVar()
-        ent = ttk.Entry(top, textvariable=self.f_kw, width=28)
-        ent.pack(side="left")
-        ent.bind("<KeyRelease>", lambda e: self.fill_feat())
-        ttk.Label(top, text="（功能名 / 编号 / 说明 即时过滤）",
-                  foreground="#666").pack(side="left", padx=6)
-
-        cols = ("id", "name", "status", "section", "intro", "note")
-        self.tv_feat = ttk.Treeview(tab, columns=cols, show="headings", selectmode="browse")
-        for c, w, t in (("id", 54, "编号"), ("name", 320, "功能"), ("status", 60, "状态"),
-                        ("section", 130, "分段"), ("intro", 110, "引入"), ("note", 400, "说明")):
-            self.tv_feat.heading(c, text=t)
-            self.tv_feat.column(c, width=w, anchor="w")
-        sb = ttk.Scrollbar(tab, orient="vertical", command=self.tv_feat.yview)
-        self.tv_feat.configure(yscrollcommand=sb.set)
-        self.tv_feat.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
-        self.tv_feat.tag_configure("ok", foreground="#0a6b2d")
-        self.tv_feat.tag_configure("dead", foreground="#8a8a8a")
-        self.fill_feat()
-
-    def fill_feat(self):
-        self.tv_feat.delete(*self.tv_feat.get_children())
-        st = self.f_status.get()
-        kw = self.f_kw.get().strip().lower()
-        for r in parse_features():
-            if st != "全部" and r["status"] != st:
-                continue
-            if kw and kw not in (r["id"] + r["name"] + r["note"]).lower():
-                continue
-            self.tv_feat.insert("", "end",
-                                values=(r["id"], r["name"], r["status"],
-                                        r["section"], r["intro"], r["note"]),
-                                tags=("ok" if r["status"] == "生效" else "dead",))
-
-    # ================= 页签4：脚本分区 =================
-    def _build_tab_scripts(self):
-        tab = ttk.Frame(self.nb, padding=6)
-        self.nb.add(tab, text="  脚本分区  ")
-        ttk.Label(tab, text="左列＝常驻工具；右列＝一次性 / 已归档（一次性脚本单独列开，"
-                            "双击可在资源管理器定位）",
-                  foreground="#555").pack(anchor="w", pady=(0, 4))
-        pw = ttk.PanedWindow(tab, orient="horizontal")
-        pw.pack(fill="both", expand=True)
-        keep = ttk.Frame(pw)
-        once = ttk.Frame(pw)
-        pw.add(keep, weight=3)
-        pw.add(once, weight=2)
-        self.tv_keep = self._make_tree(keep, "常驻 / 工具（保留）")
-        self.tv_once = self._make_tree(once, "一次性 / 已归档（单独列）")
-        for r in self.pdata.get("scripts", []):
-            v = r.get("verdict", "")
-            vals = (r.get("file", ""), r.get("kind", ""), v, r.get("note", ""))
-            if v == "保留":
-                self.tv_keep.insert("", "end", values=vals)
-            else:
-                tag = {"删除": "del", "已归档": "arch", "待定": "pend"}.get(v, "arch")
-                self.tv_once.insert("", "end", values=vals, tags=(tag,))
-        self.tv_once.tag_configure("del", foreground="#a00000")
-        self.tv_once.tag_configure("arch", foreground="#7a5a00")
-        self.tv_once.tag_configure("pend", foreground="#00457a")
-        for tv in (self.tv_keep, self.tv_once):
-            tv.bind("<Double-1>", self._open_script)
-
-    def _make_tree(self, parent, title):
-        ttk.Label(parent, text=title).pack(anchor="w", padx=4, pady=(4, 2))
-        f = ttk.Frame(parent)
-        f.pack(fill="both", expand=True)
-        tv = ttk.Treeview(f, columns=("file", "kind", "verdict", "note"),
-                          show="headings", selectmode="browse")
-        for c, w, t in (("file", 200, "文件"), ("kind", 74, "类别"),
-                        ("verdict", 56, "判定"), ("note", 260, "说明")):
-            tv.heading(c, text=t)
-            tv.column(c, width=w, anchor="w")
-        sb = ttk.Scrollbar(f, orient="vertical", command=tv.yview)
-        tv.configure(yscrollcommand=sb.set)
-        tv.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
-        return tv
-
-    def _open_script(self, ev):
-        sel = ev.widget.selection()
-        if not sel:
-            return
-        name = ev.widget.item(sel[0], "values")[0]
-        for d in (FLY_DIR, os.path.join(FLY_DIR, "_archive_20261207"), HERE):
-            path = os.path.join(d, name)
-            if os.path.exists(path):
-                try:
-                    subprocess.Popen(["explorer", "/select,", path])
-                except Exception as e:
-                    messagebox.showerror("打不开", str(e))
-                return
-        messagebox.showinfo("没找到", "%s 不在 fly_sweep 也不在归档目录里。" % name)
-
+    # ★ F455：公开版不建「功能台账」「脚本分区」两个页签
+    #   （_build_tab_feat / fill_feat / _build_tab_scripts / _make_tree / _open_script 已随裁剪移除）。
     # ================= 汇总 / 小工具 =================
     def _panel_status(self):
         feats = parse_features()
@@ -5727,106 +5558,8 @@ class App(object):
                             "输出写到：\n%s\n\n跑完直接打开这个日志看结果。"
                             % (name, logp))
 
-    # ================= 页签6：开发备忘（开发日志 + 长对话备忘录） =================
-    # 2026-12-09 老板口径：界面要能一眼看到"当前开发到哪、为什么这么改"，
-    # 不依赖聊天记录。这里直接读盘上的 DEV_NOTES.md / 当日任务日志 / CHANGELOG，
-    # 打开界面即加载一次，切回本页签再刷一次。DEV_NOTES.md 是 AI 的可恢复锚点。
-    def _dev_files(self):
-        out = {"开发备忘录 DEV_NOTES.md": os.path.join(FLY_DIR, "DEV_NOTES.md")}
-        day = time.strftime("%Y%m%d")
-        od = os.path.join(FLY_DIR, "output")
-        log = os.path.join(od, "任务日志_%s.md" % day)
-        if not os.path.exists(log):
-            cand = []
-            try:
-                for n in os.listdir(od):
-                    if n.startswith("任务日志_") and n.endswith(".md"):
-                        cand.append(os.path.join(od, n))
-            except OSError:
-                pass
-            if cand:
-                log = sorted(cand)[-1]          # 当天还没写就退到最近一份
-        out["任务日志（尾部 200 行）"] = log
-        out["变更流水 CHANGELOG（尾部 200 行）"] = os.path.join(FLY_DIR, "CHANGELOG.md")
-        # F176/F178 配套（2026-12-09 12:3x）：老板问「UI 不是登记了备忘录、日志吗」——
-        # 登记了，但缺「文件↔功能」索引和体检结果。这里补两项，仍是只读、不提供任何改写入口。
-        out["功能关联表（文件↔功能 双向索引）"] = os.path.join(FLY_DIR, "功能关联表.md")
-        rep = ""
-        try:
-            cand = [os.path.join(od, n) for n in os.listdir(od)
-                    if n.startswith("自检报告_") and n.endswith(".md")]
-            if cand:
-                rep = sorted(cand)[-1]          # 最近一次体检结果
-        except OSError:
-            pass
-        out["最新自检报告（离线自检结果）"] = rep or os.path.join(od, "自检报告_无.md")
-        return out
-
-    def _build_tab_dev(self):
-        tab = ttk.Frame(self.nb, padding=6)
-        self.nb.add(tab, text="  开发备忘  ")
-        self.dev_tab = tab
-        top = ttk.Frame(tab)
-        top.pack(fill="x", pady=(0, 4))
-        ttk.Label(top, text="查看：").pack(side="left")
-        self.dev_sel = tk.StringVar(value="开发备忘录 DEV_NOTES.md")
-        cb = ttk.Combobox(top, textvariable=self.dev_sel, width=28, state="readonly",
-                          values=list(self._dev_files().keys()))
-        cb.pack(side="left")
-        cb.bind("<<ComboboxSelected>>", lambda e: self._dev_reload())
-        ttk.Button(top, text="刷新", width=7, command=self._dev_reload).pack(side="left", padx=6)
-        ttk.Button(top, text="打开文件", width=9,
-                   command=self._dev_open).pack(side="left")
-        ttk.Button(top, text="打开所在目录", width=12,
-                   command=lambda: self._dev_open(dir_only=True)).pack(side="left", padx=6)
-        self.dev_st = ttk.Label(top, text="", foreground="#666")
-        self.dev_st.pack(side="left", padx=8)
-
-        self.dev_txt = scrolledtext.ScrolledText(tab, height=24, wrap="word",
-                                                 font=("Consolas", 9), background="#fbfbfb")
-        self.dev_txt.pack(fill="both", expand=True)
-        self._dev_reload()
-
-    def _dev_reload(self):
-        try:
-            path = self._dev_files().get(self.dev_sel.get(), "")
-            txt = _read_text(path)
-            self.dev_txt.configure(state="normal")
-            self.dev_txt.delete("1.0", "end")
-            if not txt:
-                self.dev_txt.insert("end", "（读不到 %s）" % path)
-                self.dev_st.configure(text="缺失：%s" % os.path.basename(path))
-            else:
-                if path.lower().endswith("dev_notes.md"):
-                    body = txt
-                else:
-                    lines = txt.splitlines()
-                    body = ("（只显示尾部 %d 行，全文共 %d 行）\n\n"
-                            % (min(200, len(lines)), len(lines))) + "\n".join(lines[-200:])
-                self.dev_txt.insert("end", body)
-                mt = time.strftime("%m-%d %H:%M", time.localtime(os.path.getmtime(path)))
-                self.dev_st.configure(text="%s　更新 %s　%d 字"
-                                           % (os.path.basename(path), mt, len(txt)))
-            self.dev_txt.configure(state="disabled")
-        except Exception as e:
-            self.dev_st.configure(text="读取失败：%s" % e)
-
-    def _dev_open(self, dir_only=False):
-        try:
-            path = self._dev_files().get(self.dev_sel.get(), "")
-            if dir_only:
-                subprocess.Popen(["explorer", os.path.dirname(path)])
-            else:
-                os.startfile(path)
-        except Exception as e:
-            messagebox.showerror("打不开", str(e))
-
-    def _dev_on_tab(self, _ev=None):
-        try:
-            if self.nb.index(self.nb.select()) == self.nb.index(self.dev_tab):
-                self._dev_reload()
-        except Exception:
-            pass
+    # ★ F455：公开版不建「开发备忘」页签
+    #   （_dev_files / _build_tab_dev / _dev_reload / _dev_open / _dev_on_tab 已随裁剪移除）。
 
 
 # ================= 单实例 =================
@@ -5947,6 +5680,42 @@ def _visible_windows(pid):
     return out
 
 
+def _find_app_window():
+    """按标题前缀找本程序自己的可见顶层窗口，返回 hwnd（找不到返回 0）。
+
+    ★ F455（2026-12-26 老板「标题栏加个版本号 v1.01」）：标题从「蓝源扫图助手」变成
+      「蓝源扫图助手 v1.01」后，原来 FindWindowW(None, "蓝源扫图助手") 的**精确**匹配
+      全部落空 —— 单实例的"有窗口就让位"和"按标题置前"都会退化成找不到。改成
+      EnumWindows + 前缀认窗：标题再往后加后缀/版本号都不影响。
+    """
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.windll.user32
+        CB = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        found = []
+
+        def _cb(hwnd, _l):
+            try:
+                if not u.IsWindowVisible(hwnd):
+                    return True
+                n = u.GetWindowTextLengthW(hwnd)
+                if n > 0:
+                    buf = ctypes.create_unicode_buffer(n + 1)
+                    u.GetWindowTextW(hwnd, buf, n + 1)
+                    if buf.value.startswith(APP_TITLE_PREFIX):
+                        found.append(hwnd)
+                        return False
+            except Exception:
+                pass
+            return True
+
+        u.EnumWindows(CB(_cb), 0)
+        return int(found[0]) if found else 0
+    except Exception:
+        return 0
+
+
 def _bring(hwnd):
     try:
         import ctypes
@@ -5970,7 +5739,7 @@ def _foreground_existing(pid=None):
             return _bring(ws[0])
     try:
         import ctypes
-        hwnd = ctypes.windll.user32.FindWindowW(None, "蓝源扫图助手")
+        hwnd = _find_app_window()          # F455：标题带版本号，改为前缀匹配
         if hwnd:
             return _bring(hwnd)
     except Exception:
@@ -6016,7 +5785,7 @@ def _single_instance(port=51086):
     #   登记的 pid 可能只是没窗口的壳。只要有任何一个"蓝源扫图助手"窗口在，就直接让位——
     #   绝不能因为壳进程没窗口就去杀它（实测杀壳会连带把子进程的 UI 一起弄没）。
     try:
-        _hw_any = ctypes.windll.user32.FindWindowW(None, "蓝源扫图助手")
+        _hw_any = _find_app_window()       # F455：标题带版本号，改为前缀匹配
     except Exception:
         _hw_any = 0
     if _hw_any:
