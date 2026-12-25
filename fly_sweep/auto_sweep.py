@@ -41,6 +41,9 @@ TPL_AGE = os.path.join(HERE, "templates", "age_rating.png")
 
 GAME_TITLE = "AzurPromilia"
 GAME_EXE = "AzurPromilia.exe"
+# ★F459：③ 档（标题包含匹配）里被进程校验挡掉的窗口，同一 hwnd 只记一次日志，
+#   免得定时链每拍都刷同一条「跳过浏览器窗口」。
+_F459_SKIP = set()
 # ★ F441（2026-12-25 老板「启动游戏这个做成通用的，不管谁电脑，第一次都搜索寻找客户端」）：
 #   原来这里是唯一一条硬编码的 settings.json 路径（开发机专用）。换台机器
 #   永远读不到 → launcher_path() 返回空 → 定时准备游戏直接判「启动失败」并结束（隔壁机
@@ -123,6 +126,25 @@ MM_RING_CONS = 15.0       # 环带径向梯度对比阈值（正样本实测 21.
 ANYCLICK_GAP = 5.0        # 两次「跳过点击」之间至少隔 5s
 ANYCLICK_TRIES = 15       # 最多点 15 次（防呆：真出问题也不会无限点下去）
 WORLD_WAIT = 180.0        # 等「3D 世界就绪」总上限（秒）
+
+# ★F471（2026-12-26 老板「AzurAssistant 的代码能认啊，小地图认不出，加这个，反正都有，
+#   调用，源码，公开版本都加」）：3D 世界判据补强——直接调用 AzurAssistant 的 world 判据
+#   （world-esc 半透明 Esc 标记 + world-menu / world-chat-hud 等 HUD 模板），不再只靠
+#   小地图圆环的径向对比。本机同一帧实拍两组指标对比：
+#     · 圆环：命中 88.9% / 对比 23.4；但定时那一刻对比在 13.5~15.0 之间抖，旧判据
+#       （对比 ≥15）不放行 → 2026-12-26 01:52 定时那一轮画面已是 3D 却判"没进世界"，整轮放弃；
+#     · AA ：world-esc 0.951 / world-menu 0.934 / world-chat-hud 0.975（阈值 0.72/0.80/0.85），
+#       大地图帧上三项只有 0.241/0.261/0.208，区分度远大于"对比"这一个标量。
+#   接入方式：复用 fly_sweep/aa_ui.py（F73 起就按 AA 原始 ROI/阈值/Channel 走
+#   TM_CCOEFF_NORMED，等比 letterbox 归一到 1920x1080），只探这 4 个 world 模板，
+#   不跑全量 128 项，单帧毫秒级。
+#   ★二次确认：AA 判据成立时**仍要求小地图圆环粗命中**（ratio >= AA_MM_MIN_RATIO），
+#   防"哪天 AA 模板在登录页/加载页误报"就带着 2D 层去扫图（登录页/加载页圆环命中 0%）。
+#   旧圆环判据（MM_RING_HIT + MM_RING_CONS）原样保留、独立放行：新判据只做补强，不改旧口径。
+AA_WORLD_WANT = ("world-esc", "world-menu", "world-hud", "world-chat-hud")
+AA_WORLD_ESC_MIN = 0.72   # world-esc 阈值（AA 原值）
+AA_WORLD_MIN_HITS = 1     # 除 esc 外，world HUD 模板至少命中几个（按各模板自带 thr）
+AA_MM_MIN_RATIO = 0.60    # AA 成立时要求的小地图圆环粗命中下限（正样本实测 0.889~0.903）
 
 # ★F398（2026-12-24 老板）：「窗口还原，最多 3 轮，次数多点」「加个更新识别，就是这个界面
 #   下方有进度条」「如果启动失败，检测到游戏在运行，那 10 分钟后关闭游戏窗口重启，这十分钟
@@ -845,6 +867,22 @@ def find_game_hwnd():
     u = ctypes.windll.user32
     target = GAME_TITLE.lower()
     exact, loose = [], []
+    # ★F459（2026-12-26 老板「不对劲，还是不行，之前上传 github 版本的时候还可以的。
+    #   现在卡在拉起游戏这里了」）：③ 档「标题包含 AzurPromilia」是 F441 为兼容
+    #   「标题带版本后缀」加的，但它把**浏览器里打开的 GitHub 仓库页**也算了进来 ——
+    #   仓库名就叫 AzurPromilia-AutoScript，Edge 标签标题是
+    #   「cgmomokey/AzurPromilia-AutoScript: 蓝色星原：旅谣（Azur Promilia）自动扫图…」，
+    #   实测命中 hwnd=788590 / 类名 Chrome_WidgetWin_1 / msedge.exe。后果：prepare_game
+    #   判「游戏已在运行，沿用现有窗口」→ 抓的是网页画面（均值 229~247、小地图圆环命中
+    #   23.6%）→ 匹配不到「开始旅程」→ 一路点下方空白，游戏本体根本没被拉起，
+    #   界面一直停在「正在拉起游戏…」。这也解释了「上传 github 之前能跑」：那时
+    #   浏览器窗口标题里还没有 AzurPromilia 这个词。
+    #   改法：③ 档追加宿主进程校验，必须真的是 AzurPromilia.exe 名下的窗口；
+    #   ①② 两档是标题精确相等，浏览器不可能命中，保持原样不动。
+    try:
+        _gpids = set(int(x) for x in _game_pids())
+    except Exception:
+        _gpids = set()
 
     # ★F451：改走 _iter_top_windows()（原因见该函数注释）。原来这里 EnumWindows
     #   被助手界面设脏的 argtypes 拒掉、异常又被 `except` 吞掉，表现就是「窗口明明
@@ -864,7 +902,19 @@ def find_game_hwnd():
             elif t.strip().lower() == target:
                 exact.append(int(h))
             elif target in t.lower():
-                loose.append(int(h))
+                # ★F459：标题像不算数，宿主进程必须是 AzurPromilia.exe（见函数上方注释）
+                try:
+                    _wp = ctypes.c_ulong(0)
+                    u.GetWindowThreadProcessId(int(h), ctypes.byref(_wp))
+                    if _wp.value and int(_wp.value) in _gpids:
+                        loose.append(int(h))
+                    elif int(h) not in _F459_SKIP:
+                        _F459_SKIP.add(int(h))
+                        log("F459 跳过「标题像游戏、但不是游戏进程」的窗口：hwnd=%s pid=%s "
+                            "标题=%r（当前游戏进程数=%d）"
+                            % (int(h), _wp.value, t[:90], len(_gpids)))
+                except Exception:
+                    pass
         except Exception:
             continue
     if exact:
@@ -2474,10 +2524,52 @@ def _mm_ring(frame):
     return hit / float(n_ang), (float(np.mean(cons)) if cons else 0.0)
 
 
-def _world_ready(frame):
-    """是否已经站在 3D 世界里（小地图圆环成立 = 真的进游戏了）。
+def _aa_world(frame):
+    """★F471：调用 AzurAssistant 的 world 判据认「是不是站在 3D 世界里」。
 
-    返回 (ready, note)。note 里带实测指标，方便日志取证。
+    只探 AA_WORLD_WANT 这 4 个模板（world-esc + 3 个 HUD），跑的是 aa_ui.py 里
+    「AA 原始 ROI/阈值/Channel + 等比 letterbox 归一到 1920x1080 + TM_CCOEFF_NORMED」
+    那套口径（F73 起就在用），不是新造的判据。
+    返回 (ok, note)：ok=True/False 表示 AA 判据成立与否；aa_ui 不可用、资产缺失、
+    取不到模板等任何异常一律返回 (None, note)，由 _world_ready() 落回旧圆环判据——
+    新判据出错绝不能把定时链卡死。
+    """
+    if frame is None:
+        return None, "无帧"
+    try:
+        if HERE not in sys.path:
+            sys.path.insert(0, HERE)
+        import aa_ui
+        tg = aa_ui.tags()
+        if not tg:
+            return None, "AA 资产缺失（%s）" % getattr(aa_ui, "AA_ASSETS", "?")
+        pr = aa_ui.probe(img=frame, tag="f471", want=AA_WORLD_WANT)
+        sc = pr.get("scores") or {}
+        esc = float(sc.get("world-esc") or 0.0)
+        hits = []
+        for n in AA_WORLD_WANT:
+            if n == "world-esc":
+                continue
+            v = float(sc.get(n) or 0.0)
+            thr = float((tg.get(n) or {}).get("thr") or 0.85)
+            if v >= thr:
+                hits.append("%s=%.2f" % (n, v))
+        ok = (esc >= AA_WORLD_ESC_MIN) and (len(hits) >= AA_WORLD_MIN_HITS)
+        return ok, "AA %s esc=%.3f 命中[%s]" % (pr.get("scene"), esc, ",".join(hits) or "无")
+    except Exception as e:
+        return None, "AA 判据异常：%r" % (e,)
+
+
+def _world_ready(frame):
+    """是否已经站在 3D 世界里。
+
+    返回 (ready, note)。note 里带两套实测指标，方便日志取证。
+
+    判据（★F471 起）：
+      ① 旧判据（保留、独立放行）：小地图圆环命中 ≥ MM_RING_HIT 且环带对比 ≥ MM_RING_CONS；
+      ② 补强判据：AzurAssistant 世界判据成立（world-esc ≥0.72 且至少一个 HUD 模板过各自
+         thr）**并且**小地图圆环粗命中 ≥ AA_MM_MIN_RATIO —— 圆环做二次确认，防 AA 模板
+         在登录页/加载页误报后带着 2D 层去扫图。
     """
     try:
         mean = float(frame.mean())
@@ -2486,8 +2578,14 @@ def _world_ready(frame):
     if mean < LOAD_DARK_MEAN:
         return False, "加载黑屏（均值 %.1f）" % mean
     ratio, cons = _mm_ring(frame)
-    ok = (ratio >= MM_RING_HIT) and (cons >= MM_RING_CONS)
-    return ok, "小地图圆环命中 %.1f%% / 对比 %.1f" % (ratio * 100.0, cons)
+    ring_ok = (ratio >= MM_RING_HIT) and (cons >= MM_RING_CONS)
+    aa_ok, aa_note = _aa_world(frame)
+    note = "小地图圆环命中 %.1f%% / 对比 %.1f；%s" % (ratio * 100.0, cons, aa_note)
+    if ring_ok:
+        return True, note
+    if aa_ok and ratio >= AA_MM_MIN_RATIO:
+        return True, note + "（AA 世界判据放行）"
+    return False, note
 
 
 def click_any_until_world(logf=None, wait=WORLD_WAIT, tries=ANYCLICK_TRIES):

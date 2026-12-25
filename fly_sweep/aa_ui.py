@@ -55,8 +55,7 @@ ESC = 0x1B
 VK_M = 0x4D
 
 # AA 资产根；老板机器上的实际安装位置。可用 AA_ASSETS 覆盖（换机器/换版本时只改这里）。
-AA_ASSETS = os.environ.get("AA_ASSETS") or os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "外部资产", "AzurAssistant", "assets")
+AA_ASSETS = os.environ.get("AA_ASSETS") or r"J:\GAL\AzurAssistant\assets"
 
 # (子目录, 清单文件名, 形态)：AA 三份清单就是全部界面判据
 SOURCES = (
