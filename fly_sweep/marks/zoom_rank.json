@@ -1,0 +1,11 @@
+{
+ "default_scale": 0.33711653803905034,
+ "default_scale_check": 0.3371413573290227,
+ "A_zoom_in": 10,
+ "B_zoom_out": 30,
+ "total_ranks": 41,
+ "default_rank_from_widest": 31,
+ "default_rank_from_closest": 11,
+ "mae_thr": 1.0,
+ "measured_at": "2026-12-05 11:43:28"
+}

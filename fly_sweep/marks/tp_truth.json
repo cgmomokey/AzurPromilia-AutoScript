@@ -1,0 +1,1589 @@
+{
+ "_meta": {
+  "version": "v2.4",
+  "generated_at": "2026-12-06T00:02:15",
+  "source": "APbetterMap v1.7.3 maps/poi/tc-*.js（base64+gzip）+ mapdata.py 闭式标定",
+  "unnamed_policy": "数据源 displayName 为「传送点」的条目判为假点：不进 teleports，只记录在 ignored_unnamed_teleports，不参与识别、不参与点击。",
+  "named_exclusion_policy": "数据源有正式名但实际不可用/不需传送的条目，进 excluded_teleports 并标 status：fake=游戏里虚假点无法传送（夏露露村 worldmap_100.json:200029）；skip=能传送但会切进村/新手村地图，不纳入传送环（新芽山谷 worldmap_101.json:200369）。 另设 status=ui_panel：有正式名但点击打开活动/城邦面板、无传送按钮（弗利斯城·星脉节点）。",
+  "boss_tp_policy": {
+   "source": "2026-12-05 逐点实测（fls 4/4、xysg 5/5 面板均出现「传送」按钮，其中 铁鬃霸主 已实点传送落地）+ 老板 2026-12-05 口径确认",
+   "rule": "只有 expandId < 1000 的 BOSS/幻兽组可传送：点开 M 地图图标后右侧详情面板底部有「传送」按钮；expandId >= 9000 的是金色强敌，面板只有「追踪」，不能传送，一律排除。",
+   "kind": {
+    "boss": "红色地区首领（可传送）",
+    "phantom": "蓝色幻兽 BOSS（可传送，只见于弗利斯城邦 expandId 113/114 组）",
+    "elite": "金色强敌（不可传送，面板仅「追踪」）"
+   },
+   "forbidden_judge": "禁止用按钮模板判类：tp_teleport.find_teleport_btn() 会把「追踪」与「传送」识别成同形按钮，只能按 expandId 分组定性，按钮/颜色/等级仅作旁证。",
+   "counting": "fls 可传送 4（2 红首领 + 2 蓝幻兽）/ 金色强敌 8；xysg 可传送 5（全红首领）/ 金色强敌 10。",
+   "entry": "boss_teleports 仅列可传送点，字段与 teleports 对齐（含 world/px/status）可直接并入传送环；bosses 保留全量含 elite 备查，用 teleportable 字段区分。"
+  },
+  "zoom_policy": {
+   "source": "marks/zoom_truth_20261207.json（2026-12-07 09:41~09:48 全档重测，11级配准 agree=11）+ 老板 2026-12-05 操作口径复核",
+   "rule": "鼠标滚轮一格 = 一档；1 档最广，21 档最放大",
+   "total_ranks": 21,
+   "rank_1": "最广（视野最大）",
+   "rank_default": 11,
+   "rank_21": "最放大（视野最小）",
+   "rank_22_explained": "不存在第 22 档：从最广往放大滚 20 次到顶 = 1+20 = 21 档；旧口径的 22 是把「默认中间档」与端点重复计数（21 档有 2 个单侧端点而非中间档）。",
+   "rank_work": 8,
+   "work_rule": "实操工作档 = 默认档（绝对第 11 档 s=1.48278）向下滚 3 格 = 绝对第 8 档 s=1.15516；老板口称的「第 7 档」就是这一档（数数起点差 1），只有这一个 s 值，禁止再写成 s=1.046。",
+   "note": "旧代码的 zoom_in=2/7 是「从最广起的相对滚轮格数」，与档号差 1 个基准，禁止混用。",
+   "s_table_ref": "marks/zoom_truth_20261207.json :: ladder（21 档完整 s 值，禁止再用 zoom_rank_precise.json 的 down_scales 索引当档号）",
+   "s_definition": "s = 客户区像素/底图4096 缩放比；view_scale(rank)=0.5/s(rank)",
+   "rank_default_s": 1.48278,
+   "rank_work_s": 1.15516,
+   "rank_widest_s": 0.39062,
+   "rank_closest_s": 2.5746,
+   "superseded": "2026-12-07 重测作废：旧「工作档=第7档=s1.046」(1.04596 实为绝对第7档/默认下滚4格)；zoom_rank_precise.json total_ranks=22；zoom_limits.json total_ranks_if_default_included=81。",
+   "fade_in_ms": "开图后约 1200ms 画面才稳定（模板 top 分 0.62→0.79），渐变期内单帧锚定会漏检/错配，见 marks/map_fade5_20261207.json"
+  },
+  "open_items": [
+   "teleport 的 displayName 尚未与游戏 M 地图详情面板逐点核对（OCR 复核待做，T1/T5）",
+   "star/simple 分组依赖 displayName 后缀，属待证结论",
+   "BOSS 点位已按实测定性，但 homegate.teleport_node() 目前只查 teleports，尚未把 boss_teleports 并入传送环，接入需实测",
+   "tp_teleport.find_teleport_btn() 仍会把「追踪」识别成「传送」，需按 expandId/面板标题加门禁后再用于 BOSS"
+  ],
+  "updated_at": "2026-12-12T16:24:50",
+  "landing_policy": {
+   "source": "J:\\GAL\\AzurAssistant\\assets\\navigation\\maps.json（AzurAssistant 官方导航库 Teleports[].LandingX/LandingY/ArrivalRadius）",
+   "conversion": "AA 坐标为 8192 参考系（ref=2.0），本项目 base_size=4096，故 px = AA_xy × 0.5；已实测 12/12 节点残差 0.10~0.16px",
+   "radius_meaning": "arrival_radius_px 为落地到达判定半径（AA ArrivalRadius=35 × 0.5）；仅用于落地确认，不改变现有寻路/踩点口径",
+   "scope": "仅 teleports 有落点真值；bosses/boss_teleports 的 landing_px 置 null，禁止推断",
+   "verified_at": "2026-12-12 16:24"
+  }
+ },
+ "maps": {
+  "fls": {
+   "map_id": "tc-101000",
+   "base_png": "J:\\GAL\\APbetterMap-v1.7.3-蓝色星源扫图\\APbetterMap\\maps\\cache\\fls_z7_d2.png",
+   "base_size": 4096,
+   "coord_calibration": {
+    "model": "map(lng,lat) = scale * world(x,z) + offset（零旋转零剪切，闭式确定性映射）",
+    "scale": 3.2768,
+    "offset": [
+     2129.92,
+     2129.92
+    ],
+    "n": 38,
+    "residual_px_mean": 3.3e-05,
+    "residual_px_max": 6.4e-05
+   },
+   "map_to_px": "px = lng*k ; py = (8192-lat)*k ; k = size/8192",
+   "counts": {
+    "teleport_kept": 12,
+    "teleport_excluded": 2,
+    "teleport_ignored": 12,
+    "boss": 12,
+    "boss_teleportable": 4,
+    "boss_elite": 8,
+    "landing_filled": 12
+   },
+   "teleports": [
+    {
+     "id": "worldmap_101.json:400289",
+     "name": "瀑布湖·简易节点",
+     "lng": 3338.214,
+     "lat": 1618.798,
+     "px": [
+      1669.11,
+      3286.6
+     ],
+     "world": [
+      368.742,
+      -155.982
+     ],
+     "landing_px": [
+      1663.17,
+      3279.99
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 101000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_101.json:400286",
+     "name": "壬阳关·简易节点",
+     "lng": 5134.074,
+     "lat": 1750.296,
+     "px": [
+      2567.04,
+      3220.85
+     ],
+     "world": [
+      916.795,
+      -115.852
+     ],
+     "landing_px": [
+      2564.43,
+      3217.84
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 101000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_101.json:400285",
+     "name": "花林幽境·简易节点",
+     "lng": 1657.599,
+     "lat": 2421.863,
+     "px": [
+      828.8,
+      2885.07
+     ],
+     "world": [
+      -144.141,
+      89.094
+     ],
+     "landing_px": [
+      834.39,
+      2886.53
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 101000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_101.json:200371",
+     "name": "终战之痕·星脉节点",
+     "lng": 4255.908,
+     "lat": 2426.175,
+     "px": [
+      2127.95,
+      2882.91
+     ],
+     "world": [
+      648.8,
+      90.41
+     ],
+     "landing_px": [
+      2114.45,
+      2899.71
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 101000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_101.json:200370",
+     "name": "迷迹森林·星脉节点",
+     "lng": 2449.834,
+     "lat": 3157.918,
+     "px": [
+      1224.92,
+      2517.04
+     ],
+     "world": [
+      97.63,
+      313.72
+     ],
+     "landing_px": [
+      1206.88,
+      2513.08
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 101000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_101.json:400282",
+     "name": "贡多洛镇·简易节点",
+     "lng": 4256.334,
+     "lat": 4012.769,
+     "px": [
+      2128.17,
+      2089.62
+     ],
+     "world": [
+      648.93,
+      574.6
+     ],
+     "landing_px": [
+      2142.33,
+      2087.47
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 101000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_101.json:400284",
+     "name": "缤纷巡游团·简易节点",
+     "lng": 2018.915,
+     "lat": 4196.732,
+     "px": [
+      1009.46,
+      1997.63
+     ],
+     "world": [
+      -33.876,
+      630.741
+     ],
+     "landing_px": [
+      1001.11,
+      1999.61
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 101000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_101.json:2500143",
+     "name": "丰饶谷地·简易节点",
+     "lng": 1691.517,
+     "lat": 5659.755,
+     "px": [
+      845.76,
+      1266.12
+     ],
+     "world": [
+      -133.79,
+      1077.22
+     ],
+     "landing_px": [
+      845.25,
+      1271.05
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 101000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_101.json:400287",
+     "name": "执言者祭坛·简易节点",
+     "lng": 4346.688,
+     "lat": 5709.359,
+     "px": [
+      2173.34,
+      1241.32
+     ],
+     "world": [
+      676.504,
+      1092.358
+     ],
+     "landing_px": [
+      2172.84,
+      1235.05
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 101000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_101.json:200280",
+     "name": "融冬湖·星脉节点",
+     "lng": 3541.572,
+     "lat": 6129.952,
+     "px": [
+      1770.79,
+      1031.02
+     ],
+     "world": [
+      430.802,
+      1220.713
+     ],
+     "landing_px": [
+      1763.9,
+      1052.23
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 101000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_101.json:400283",
+     "name": "护林员之家·简易节点",
+     "lng": 2195.105,
+     "lat": 6150.744,
+     "px": [
+      1097.55,
+      1020.63
+     ],
+     "world": [
+      19.893,
+      1227.058
+     ],
+     "landing_px": [
+      1090.62,
+      1023.84
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 101000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_101.json:400288",
+     "name": "融冬飞瀑·简易节点",
+     "lng": 3426.419,
+     "lat": 6896.976,
+     "px": [
+      1713.21,
+      647.51
+     ],
+     "world": [
+      395.66,
+      1454.79
+     ],
+     "landing_px": [
+      1717.56,
+      650.39
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 101000 LandingX/Y,ArrivalRadius ×0.5"
+    }
+   ],
+   "bosses": [
+    {
+     "id": "worldmap_101.json:200408",
+     "name": "幻域兽·柯瑞夏",
+     "expand_id": 113,
+     "kind": "phantom",
+     "teleportable": true,
+     "lng": 3268.28,
+     "lat": 3555.623,
+     "px": [
+      1634.14,
+      2318.19
+     ],
+     "world": [
+      347.4,
+      435.09
+     ],
+     "level": 74,
+     "color": "蓝",
+     "panel_btn": "传送",
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_101.json:200409",
+     "name": "幻域兽·阿玛尔蒂亚",
+     "expand_id": 114,
+     "kind": "phantom",
+     "teleportable": true,
+     "lng": 6534.595,
+     "lat": 6768.23,
+     "px": [
+      3267.3,
+      711.88
+     ],
+     "world": [
+      1344.2,
+      1415.5
+     ],
+     "level": 76,
+     "color": "蓝",
+     "panel_btn": "传送",
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_101.json:200397",
+     "name": "炎鬃霸主",
+     "expand_id": 115,
+     "kind": "boss",
+     "teleportable": true,
+     "lng": 3937.731,
+     "lat": 2507.08,
+     "px": [
+      1968.87,
+      2842.46
+     ],
+     "world": [
+      551.7,
+      115.1
+     ],
+     "level": 70,
+     "color": "红",
+     "panel_btn": "传送",
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_101.json:200293",
+     "name": "雷冠牦",
+     "expand_id": 111,
+     "kind": "boss",
+     "teleportable": true,
+     "lng": 5343.429,
+     "lat": 7359.329,
+     "px": [
+      2671.71,
+      416.34
+     ],
+     "world": [
+      980.685,
+      1595.889
+     ],
+     "level": 74,
+     "color": "红金",
+     "panel_btn": "传送",
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_101.json:200460",
+     "name": "利牙虎",
+     "expand_id": 9011,
+     "kind": "elite",
+     "teleportable": false,
+     "lng": 5052.596,
+     "lat": 6229.492,
+     "px": [
+      2526.3,
+      981.25
+     ],
+     "world": [
+      891.93,
+      1251.09
+     ],
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_101.json:200462",
+     "name": "暗夜守望者",
+     "expand_id": 9028,
+     "kind": "elite",
+     "teleportable": false,
+     "lng": 1676.018,
+     "lat": 6432.817,
+     "px": [
+      838.01,
+      879.59
+     ],
+     "world": [
+      -138.52,
+      1313.14
+     ],
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_101.json:200461",
+     "name": "森境鹿",
+     "expand_id": 9016,
+     "kind": "elite",
+     "teleportable": false,
+     "lng": 1104.38,
+     "lat": 1473.741,
+     "px": [
+      552.19,
+      3359.13
+     ],
+     "world": [
+      -312.97,
+      -200.25
+     ],
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_101.json:200459",
+     "name": "猎燃狂鲨",
+     "expand_id": 9012,
+     "kind": "elite",
+     "teleportable": false,
+     "lng": 3124.101,
+     "lat": 6964.937,
+     "px": [
+      1562.05,
+      613.53
+     ],
+     "world": [
+      303.4,
+      1475.53
+     ],
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_101.json:4800023",
+     "name": "环影猴",
+     "expand_id": 9018,
+     "kind": "elite",
+     "teleportable": false,
+     "lng": 954.925,
+     "lat": 3700.916,
+     "px": [
+      477.46,
+      2245.54
+     ],
+     "world": [
+      -358.58,
+      479.43
+     ],
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_101.json:200458",
+     "name": "羊面悍狼",
+     "expand_id": 9013,
+     "kind": "elite",
+     "teleportable": false,
+     "lng": 4289.79,
+     "lat": 4969.431,
+     "px": [
+      2144.89,
+      1611.28
+     ],
+     "world": [
+      659.14,
+      866.55
+     ],
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_101.json:200457",
+     "name": "蓝晶刺",
+     "expand_id": 9025,
+     "kind": "elite",
+     "teleportable": false,
+     "lng": 3796.271,
+     "lat": 1651.179,
+     "px": [
+      1898.14,
+      3270.41
+     ],
+     "world": [
+      508.53,
+      -146.1
+     ],
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_101.json:200456",
+     "name": "蓝羽西格尼",
+     "expand_id": 9007,
+     "kind": "elite",
+     "teleportable": false,
+     "lng": 2194.178,
+     "lat": 3141.73,
+     "px": [
+      1097.09,
+      2525.13
+     ],
+     "world": [
+      19.61,
+      308.78
+     ],
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    }
+   ],
+   "boss_teleports": [
+    {
+     "id": "worldmap_101.json:200408",
+     "name": "幻域兽·柯瑞夏",
+     "kind": "phantom",
+     "expand_id": 113,
+     "level": 74,
+     "color": "蓝",
+     "panel_btn": "传送",
+     "lng": 3268.28,
+     "lat": 3555.623,
+     "px": [
+      1634.14,
+      2318.19
+     ],
+     "world": [
+      347.4,
+      435.09
+     ],
+     "status": "ok",
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_101.json:200409",
+     "name": "幻域兽·阿玛尔蒂亚",
+     "kind": "phantom",
+     "expand_id": 114,
+     "level": 76,
+     "color": "蓝",
+     "panel_btn": "传送",
+     "lng": 6534.595,
+     "lat": 6768.23,
+     "px": [
+      3267.3,
+      711.88
+     ],
+     "world": [
+      1344.2,
+      1415.5
+     ],
+     "status": "ok",
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_101.json:200397",
+     "name": "炎鬃霸主",
+     "kind": "boss",
+     "expand_id": 115,
+     "level": 70,
+     "color": "红",
+     "panel_btn": "传送",
+     "lng": 3937.731,
+     "lat": 2507.08,
+     "px": [
+      1968.87,
+      2842.46
+     ],
+     "world": [
+      551.7,
+      115.1
+     ],
+     "status": "ok",
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_101.json:200293",
+     "name": "雷冠牦",
+     "kind": "boss",
+     "expand_id": 111,
+     "level": 74,
+     "color": "红金",
+     "panel_btn": "传送",
+     "lng": 5343.429,
+     "lat": 7359.329,
+     "px": [
+      2671.71,
+      416.34
+     ],
+     "world": [
+      980.685,
+      1595.889
+     ],
+     "status": "ok",
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    }
+   ],
+   "excluded_teleports": [
+    {
+     "id": "worldmap_101.json:200283",
+     "name": "弗利斯城·星脉节点",
+     "lng": 2918.908,
+     "lat": 4790.452,
+     "px": [
+      1459.45,
+      1700.77
+     ],
+     "world": [
+      240.78,
+      811.93
+     ],
+     "status": "ui_panel",
+     "note": "点击后打开「弗利斯城邦 / 星脉节点 / 奇袭对决·奇迹对决」活动面板，右下无传送按钮，实测 2026-12-05；判定为活动入口型节点，不纳入传送环。"
+    },
+    {
+     "id": "worldmap_101.json:200369",
+     "name": "新芽山谷",
+     "lng": 1188.463,
+     "lat": 5592.449,
+     "px": [
+      594.23,
+      1299.78
+     ],
+     "world": [
+      -287.31,
+      1056.68
+     ],
+     "status": "skip"
+    }
+   ],
+   "ignored_unnamed_teleports": [
+    {
+     "id": "worldmap_101.json:2200041",
+     "name": "传送点",
+     "lng": 1416.725,
+     "lat": 3215.786,
+     "px": [
+      708.36,
+      2488.11
+     ],
+     "world": [
+      -217.65,
+      331.38
+     ]
+    },
+    {
+     "id": "worldmap_101.json:2100035",
+     "name": "传送点",
+     "lng": 2290.047,
+     "lat": 3345.813,
+     "px": [
+      1145.02,
+      2423.09
+     ],
+     "world": [
+      48.867,
+      371.061
+     ]
+    },
+    {
+     "id": "worldmap_101.json:600877",
+     "name": "传送点",
+     "lng": 2746.106,
+     "lat": 4170.17,
+     "px": [
+      1373.05,
+      2010.91
+     ],
+     "world": [
+      188.045,
+      622.635
+     ]
+    },
+    {
+     "id": "worldmap_101.json:600861",
+     "name": "传送点",
+     "lng": 3098.359,
+     "lat": 4427.809,
+     "px": [
+      1549.18,
+      1882.1
+     ],
+     "world": [
+      295.544,
+      701.26
+     ]
+    },
+    {
+     "id": "worldmap_101.json:1400018",
+     "name": "传送点",
+     "lng": 3378.502,
+     "lat": 4655.514,
+     "px": [
+      1689.25,
+      1768.24
+     ],
+     "world": [
+      381.037,
+      770.75
+     ]
+    },
+    {
+     "id": "worldmap_101.json:1400019",
+     "name": "传送点",
+     "lng": 3378.895,
+     "lat": 4753.519,
+     "px": [
+      1689.45,
+      1719.24
+     ],
+     "world": [
+      381.157,
+      800.659
+     ]
+    },
+    {
+     "id": "worldmap_101.json:1400011",
+     "name": "传送点",
+     "lng": 3095.603,
+     "lat": 4918.169,
+     "px": [
+      1547.8,
+      1636.92
+     ],
+     "world": [
+      294.703,
+      850.906
+     ]
+    },
+    {
+     "id": "worldmap_101.json:2100066",
+     "name": "传送点",
+     "lng": 3137.962,
+     "lat": 4933.878,
+     "px": [
+      1568.98,
+      1629.06
+     ],
+     "world": [
+      307.63,
+      855.7
+     ]
+    },
+    {
+     "id": "worldmap_101.json:2200043",
+     "name": "传送点",
+     "lng": 2620.857,
+     "lat": 5038.27,
+     "px": [
+      1310.43,
+      1576.86
+     ],
+     "world": [
+      149.822,
+      887.558
+     ]
+    },
+    {
+     "id": "worldmap_101.json:2500051",
+     "name": "传送点",
+     "lng": 1388.708,
+     "lat": 5199.888,
+     "px": [
+      694.35,
+      1496.06
+     ],
+     "world": [
+      -226.2,
+      936.88
+     ]
+    },
+    {
+     "id": "worldmap_101.json:600860",
+     "name": "传送点",
+     "lng": 4533.551,
+     "lat": 5600.543,
+     "px": [
+      2266.78,
+      1295.73
+     ],
+     "world": [
+      733.53,
+      1059.15
+     ]
+    },
+    {
+     "id": "worldmap_101.json:2200042",
+     "name": "传送点",
+     "lng": 3649.759,
+     "lat": 6379.998,
+     "px": [
+      1824.88,
+      906.0
+     ],
+     "world": [
+      463.818,
+      1297.021
+     ]
+    }
+   ]
+  },
+  "xysg": {
+   "map_id": "tc-100000",
+   "base_png": "J:\\GAL\\APbetterMap-v1.7.3-蓝色星源扫图\\APbetterMap\\maps\\cache\\xysg_z7_d2.png",
+   "base_size": 4096,
+   "coord_calibration": {
+    "model": "map(lng,lat) = scale * world(x,z) + offset（零旋转零剪切，闭式确定性映射）",
+    "scale": 3.900952,
+    "offset": [
+     4053.09,
+     4267.642
+    ],
+    "n": 30,
+    "residual_px_mean": 3.9e-05,
+    "residual_px_max": 6.9e-05
+   },
+   "map_to_px": "px = lng*k ; py = (8192-lat)*k ; k = size/8192",
+   "counts": {
+    "teleport_kept": 12,
+    "teleport_excluded": 1,
+    "teleport_ignored": 2,
+    "boss": 15,
+    "boss_teleportable": 5,
+    "boss_elite": 10,
+    "landing_filled": 12
+   },
+   "teleports": [
+    {
+     "id": "worldmap_100.json:200128",
+     "name": "狼嚎平原·星脉节点",
+     "lng": 3166.317,
+     "lat": 1916.074,
+     "px": [
+      1583.16,
+      3137.96
+     ],
+     "world": [
+      -227.322,
+      -602.819
+     ],
+     "landing_px": [
+      1596.64,
+      3156.77
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 100000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_100.json:201074",
+     "name": "残迹深涧·简易节点",
+     "lng": 3978.698,
+     "lat": 1962.101,
+     "px": [
+      1989.35,
+      3114.95
+     ],
+     "world": [
+      -19.07,
+      -591.02
+     ],
+     "landing_px": [
+      1963.06,
+      3102.64
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 100000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_100.json:200129",
+     "name": "倚风林地·星脉节点",
+     "lng": 5202.86,
+     "lat": 2910.274,
+     "px": [
+      2601.43,
+      2640.86
+     ],
+     "world": [
+      294.741,
+      -347.958
+     ],
+     "landing_px": [
+      2598.31,
+      2622.61
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 100000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_100.json:201037",
+     "name": "灰石遗迹·简易节点",
+     "lng": 2664.506,
+     "lat": 2938.002,
+     "px": [
+      1332.25,
+      2627.0
+     ],
+     "world": [
+      -355.96,
+      -340.85
+     ],
+     "landing_px": [
+      1348.86,
+      2632.97
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 100000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_100.json:201075",
+     "name": "沐风小径·简易节点",
+     "lng": 4455.555,
+     "lat": 2961.977,
+     "px": [
+      2227.78,
+      2615.01
+     ],
+     "world": [
+      103.171,
+      -334.704
+     ],
+     "landing_px": [
+      2203.48,
+      2607.23
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 100000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_100.json:200131",
+     "name": "缘岩山地·星脉节点",
+     "lng": 5782.936,
+     "lat": 3850.821,
+     "px": [
+      2891.47,
+      2170.59
+     ],
+     "world": [
+      443.442,
+      -106.851
+     ],
+     "landing_px": [
+      2879.45,
+      2189.01
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 100000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_100.json:200130",
+     "name": "雾叶密林·星脉节点",
+     "lng": 2508.156,
+     "lat": 4044.858,
+     "px": [
+      1254.08,
+      2073.57
+     ],
+     "world": [
+      -396.04,
+      -57.11
+     ],
+     "landing_px": [
+      1276.51,
+      2081.07
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 100000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_100.json:201076",
+     "name": "风障山坞·简易节点",
+     "lng": 5444.949,
+     "lat": 4371.563,
+     "px": [
+      2722.47,
+      1910.22
+     ],
+     "world": [
+      356.8,
+      26.64
+     ],
+     "landing_px": [
+      2716.3,
+      1904.62
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 100000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_100.json:201078",
+     "name": "帝那图姆·简易节点",
+     "lng": 2455.181,
+     "lat": 5754.529,
+     "px": [
+      1227.59,
+      1218.74
+     ],
+     "world": [
+      -409.62,
+      381.16
+     ],
+     "landing_px": [
+      1230.88,
+      1243.37
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 100000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_100.json:200738",
+     "name": "迹影崖谷·星脉节点",
+     "lng": 3783.452,
+     "lat": 6048.431,
+     "px": [
+      1891.73,
+      1071.78
+     ],
+     "world": [
+      -69.121,
+      456.501
+     ],
+     "landing_px": [
+      1874.68,
+      1088.72
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 100000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_100.json:201077",
+     "name": "唤雷遗迹·简易节点",
+     "lng": 4532.712,
+     "lat": 6276.788,
+     "px": [
+      2266.36,
+      957.61
+     ],
+     "world": [
+      122.95,
+      515.04
+     ],
+     "landing_px": [
+      2267.2,
+      941.65
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 100000 LandingX/Y,ArrivalRadius ×0.5"
+    },
+    {
+     "id": "worldmap_100.json:3600775",
+     "name": "幽湾白陵·简易节点",
+     "lng": 3866.117,
+     "lat": 7127.352,
+     "px": [
+      1933.06,
+      532.32
+     ],
+     "world": [
+      -47.93,
+      733.08
+     ],
+     "landing_px": [
+      1928.34,
+      519.92
+     ],
+     "arrival_radius_px": 17.5,
+     "landing_src": "AzurAssistant maps.json 100000 LandingX/Y,ArrivalRadius ×0.5"
+    }
+   ],
+   "bosses": [
+    {
+     "id": "worldmap_100.json:200509",
+     "name": "巨刺凶鸟",
+     "expand_id": 105,
+     "kind": "boss",
+     "teleportable": true,
+     "lng": 4861.367,
+     "lat": 4925.342,
+     "px": [
+      2430.68,
+      1633.33
+     ],
+     "world": [
+      207.2,
+      168.6
+     ],
+     "level": 60,
+     "color": "紫红",
+     "panel_btn": "传送",
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_100.json:200965",
+     "name": "怯影之翼",
+     "expand_id": 106,
+     "kind": "boss",
+     "teleportable": true,
+     "lng": 1322.423,
+     "lat": 5032.229,
+     "px": [
+      661.21,
+      1579.89
+     ],
+     "world": [
+      -700,
+      196
+     ],
+     "level": 45,
+     "color": "黑红",
+     "panel_btn": "传送",
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_100.json:200508",
+     "name": "森彩灵蝶",
+     "expand_id": 103,
+     "kind": "boss",
+     "teleportable": true,
+     "lng": 2876.874,
+     "lat": 4920.427,
+     "px": [
+      1438.44,
+      1635.79
+     ],
+     "world": [
+      -301.52,
+      167.34
+     ],
+     "level": 40,
+     "color": "红紫",
+     "panel_btn": "传送",
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_100.json:200585",
+     "name": "角斗蜥",
+     "expand_id": 104,
+     "kind": "boss",
+     "teleportable": true,
+     "lng": 4413.093,
+     "lat": 2403.989,
+     "px": [
+      2206.55,
+      2894.01
+     ],
+     "world": [
+      92.286,
+      -477.743
+     ],
+     "level": 35,
+     "color": "红",
+     "panel_btn": "传送",
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_100.json:200507",
+     "name": "铁鬃霸主",
+     "expand_id": 102,
+     "kind": "boss",
+     "teleportable": true,
+     "lng": 3451.914,
+     "lat": 2993.825,
+     "px": [
+      1725.96,
+      2599.09
+     ],
+     "world": [
+      -154.11,
+      -326.54
+     ],
+     "level": 30,
+     "color": "红",
+     "panel_btn": "传送",
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_100.json:201087",
+     "name": "星鳐",
+     "expand_id": 9003,
+     "kind": "elite",
+     "teleportable": false,
+     "lng": 3702.121,
+     "lat": 7465.994,
+     "px": [
+      1851.06,
+      363.0
+     ],
+     "world": [
+      -89.97,
+      819.89
+     ],
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_100.json:201082",
+     "name": "晶晶萤",
+     "expand_id": 9014,
+     "kind": "elite",
+     "teleportable": false,
+     "lng": 4847.362,
+     "lat": 1872.145,
+     "px": [
+      2423.68,
+      3159.93
+     ],
+     "world": [
+      203.61,
+      -614.08
+     ],
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_100.json:201088",
+     "name": "火岩卫",
+     "expand_id": 9010,
+     "kind": "elite",
+     "teleportable": false,
+     "lng": 5709.863,
+     "lat": 5570.716,
+     "px": [
+      2854.93,
+      1310.64
+     ],
+     "world": [
+      424.71,
+      334.04
+     ],
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_100.json:201085",
+     "name": "炎晶甲",
+     "expand_id": 9004,
+     "kind": "elite",
+     "teleportable": false,
+     "lng": 6464.658,
+     "lat": 3715.509,
+     "px": [
+      3232.33,
+      2238.25
+     ],
+     "world": [
+      618.2,
+      -141.538
+     ],
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_100.json:201084",
+     "name": "菇噜噜",
+     "expand_id": 9006,
+     "kind": "elite",
+     "teleportable": false,
+     "lng": 2876.867,
+     "lat": 6546.145,
+     "px": [
+      1438.43,
+      822.93
+     ],
+     "world": [
+      -301.522,
+      584.089
+     ],
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_100.json:201079",
+     "name": "菜鸡",
+     "expand_id": 9005,
+     "kind": "elite",
+     "teleportable": false,
+     "lng": 3065.485,
+     "lat": 1373.174,
+     "px": [
+      1532.74,
+      3409.41
+     ],
+     "world": [
+      -253.17,
+      -741.99
+     ],
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_100.json:201086",
+     "name": "钻山蜥",
+     "expand_id": 9002,
+     "kind": "elite",
+     "teleportable": false,
+     "lng": 5251.907,
+     "lat": 3722.753,
+     "px": [
+      2625.95,
+      2234.62
+     ],
+     "world": [
+      307.314,
+      -139.681
+     ],
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_100.json:201083",
+     "name": "雷雷云",
+     "expand_id": 9015,
+     "kind": "elite",
+     "teleportable": false,
+     "lng": 2107.447,
+     "lat": 4872.067,
+     "px": [
+      1053.72,
+      1659.97
+     ],
+     "world": [
+      -498.761,
+      154.943
+     ],
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_100.json:201081",
+     "name": "音霸蛙",
+     "expand_id": 9009,
+     "kind": "elite",
+     "teleportable": false,
+     "lng": 5713.452,
+     "lat": 2427.29,
+     "px": [
+      2856.73,
+      2882.36
+     ],
+     "world": [
+      425.63,
+      -471.77
+     ],
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_100.json:201080",
+     "name": "黄羽阿尔比",
+     "expand_id": 9029,
+     "kind": "elite",
+     "teleportable": false,
+     "lng": 1550.59,
+     "lat": 3225.385,
+     "px": [
+      775.29,
+      2483.31
+     ],
+     "world": [
+      -641.51,
+      -267.18
+     ],
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    }
+   ],
+   "boss_teleports": [
+    {
+     "id": "worldmap_100.json:200509",
+     "name": "巨刺凶鸟",
+     "kind": "boss",
+     "expand_id": 105,
+     "level": 60,
+     "color": "紫红",
+     "panel_btn": "传送",
+     "lng": 4861.367,
+     "lat": 4925.342,
+     "px": [
+      2430.68,
+      1633.33
+     ],
+     "world": [
+      207.2,
+      168.6
+     ],
+     "status": "ok",
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_100.json:200965",
+     "name": "怯影之翼",
+     "kind": "boss",
+     "expand_id": 106,
+     "level": 45,
+     "color": "黑红",
+     "panel_btn": "传送",
+     "lng": 1322.423,
+     "lat": 5032.229,
+     "px": [
+      661.21,
+      1579.89
+     ],
+     "world": [
+      -700,
+      196
+     ],
+     "status": "ok",
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_100.json:200508",
+     "name": "森彩灵蝶",
+     "kind": "boss",
+     "expand_id": 103,
+     "level": 40,
+     "color": "红紫",
+     "panel_btn": "传送",
+     "lng": 2876.874,
+     "lat": 4920.427,
+     "px": [
+      1438.44,
+      1635.79
+     ],
+     "world": [
+      -301.52,
+      167.34
+     ],
+     "status": "ok",
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_100.json:200585",
+     "name": "角斗蜥",
+     "kind": "boss",
+     "expand_id": 104,
+     "level": 35,
+     "color": "红",
+     "panel_btn": "传送",
+     "lng": 4413.093,
+     "lat": 2403.989,
+     "px": [
+      2206.55,
+      2894.01
+     ],
+     "world": [
+      92.286,
+      -477.743
+     ],
+     "status": "ok",
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    },
+    {
+     "id": "worldmap_100.json:200507",
+     "name": "铁鬃霸主",
+     "kind": "boss",
+     "expand_id": 102,
+     "level": 30,
+     "color": "红",
+     "panel_btn": "传送",
+     "lng": 3451.914,
+     "lat": 2993.825,
+     "px": [
+      1725.96,
+      2599.09
+     ],
+     "world": [
+      -154.11,
+      -326.54
+     ],
+     "status": "ok",
+     "landing_px": null,
+     "landing_src": "无（AA maps.json 仅提供传送节点落点，BOSS 无对应数据）"
+    }
+   ],
+   "excluded_teleports": [
+    {
+     "id": "worldmap_100.json:200029",
+     "name": "夏露露村",
+     "lng": 3559.229,
+     "lat": 224.695,
+     "px": [
+      1779.61,
+      3983.65
+     ],
+     "world": [
+      -126.6,
+      -1036.4
+     ],
+     "status": "fake"
+    }
+   ],
+   "ignored_unnamed_teleports": [
+    {
+     "id": "worldmap_100.json:200010",
+     "name": "传送点",
+     "lng": 3594.166,
+     "lat": 387.224,
+     "px": [
+      1797.08,
+      3902.39
+     ],
+     "world": [
+      -117.644,
+      -994.736
+     ]
+    },
+    {
+     "id": "worldmap_100.json:201035",
+     "name": "传送点",
+     "lng": 5183.0,
+     "lat": 1600.171,
+     "px": [
+      2591.5,
+      3295.91
+     ],
+     "world": [
+      289.65,
+      -683.8
+     ]
+    }
+   ]
+  }
+ }
+}

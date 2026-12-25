@@ -1,0 +1,536 @@
+{
+  "_doc": "软件面板（根目录 助手界面.pyw，F120）的数据文件。switches=模组开关定义，scripts=常驻/一次性脚本判定。改这里不用改 UI 代码。",
+  "updated": "2026-12-07 21:20",
+  "switches": [
+    {
+      "key": "EGG_ENABLE",
+      "group": "捡蛋与精灵",
+      "type": "bool",
+      "default": false,
+      "label": "自动捡蛋动作",
+      "note": "老板 2026-12 明确否决（做不好），默认关。检测蛋能力不受此开关影响。"
+    },
+    {
+      "key": "SPARKLE_WATCH",
+      "group": "记录留档",
+      "type": "bool",
+      "default": true,
+      "label": "闪光/异彩精灵留档",
+      "note": "飞行中检测闪光标识，写 marks/sparkle_log.jsonl + 轨迹 + 截图。"
+    },
+    {
+      "key": "SWEEP_REC",
+      "group": "记录留档",
+      "type": "bool",
+      "default": true,
+      "label": "扫图记录（去重/断点续扫）",
+      "note": "记录网格 40m。"
+    },
+    {
+      "key": "SWEEP_LANE_PICK",
+      "group": "记录留档",
+      "type": "bool",
+      "default": true,
+      "label": "换道优先未扫侧",
+      "note": "—"
+    },
+    {
+      "key": "WIN_GUARD",
+      "group": "窗口与输入",
+      "type": "bool",
+      "default": true,
+      "label": "窗口存活/前台校验",
+      "note": "失焦 30s 即停，不抢焦点。"
+    },
+    {
+      "key": "WIN_LOCK",
+      "group": "窗口与输入",
+      "type": "bool",
+      "default": true,
+      "label": "窗口锁定（客户区实时换算）",
+      "note": "窗口拖动/改分辨率不点偏。"
+    },
+    {
+      "key": "INPUT_GUARD",
+      "group": "窗口与输入",
+      "type": "bool",
+      "default": true,
+      "label": "输入前强制确认前台",
+      "note": "关掉有误注入风险。"
+    },
+    {
+      "key": "MM_ENABLE",
+      "group": "边界守卫",
+      "type": "bool",
+      "default": true,
+      "label": "小地图红线守卫",
+      "note": "二级判据。"
+    },
+    {
+      "key": "MAP_ENABLE",
+      "group": "边界守卫",
+      "type": "bool",
+      "default": true,
+      "label": "MAP 官方距离场判界",
+      "note": "一级几何判据（F01/F69）。"
+    },
+    {
+      "key": "WARN_KEEP_FLY",
+      "group": "边界守卫",
+      "type": "bool",
+      "default": true,
+      "label": "提前绕行不收手",
+      "note": "WARN 时沿切线继续飞。"
+    },
+    {
+      "key": "TP_ESCAPE",
+      "group": "边界守卫",
+      "type": "bool",
+      "default": true,
+      "label": "卡界用 M 图传送脱困",
+      "note": "地形自救全无效时的兜底。"
+    },
+    {
+      "key": "ALT_HOLD",
+      "group": "飞行姿态与控高",
+      "type": "bool",
+      "default": true,
+      "label": "保持高度",
+      "note": "—"
+    },
+    {
+      "key": "ALT_NEAR",
+      "group": "飞行姿态与控高",
+      "type": "bool",
+      "default": true,
+      "label": "近地巡航控高",
+      "note": "替代旧“只抬不降”。"
+    },
+    {
+      "key": "ALT_LOOKDOWN",
+      "group": "飞行姿态与控高",
+      "type": "bool",
+      "default": true,
+      "label": "镜头对地闭环",
+      "note": "地面占比太低就低头。"
+    },
+    {
+      "key": "SKY_ALT_GUARD",
+      "group": "飞行姿态与控高",
+      "type": "bool",
+      "default": true,
+      "label": "纯天空低头纠偏",
+      "note": "—"
+    },
+    {
+      "key": "LOW_SPEED_LIFT",
+      "group": "飞行姿态与控高",
+      "type": "bool",
+      "default": true,
+      "label": "低速先抬升",
+      "note": "贴地摩擦失速主治。"
+    },
+    {
+      "key": "LOW_BLOCK_LIFT",
+      "group": "飞行姿态与控高",
+      "type": "bool",
+      "default": true,
+      "label": "受阻先抬升脱障",
+      "note": "—"
+    },
+    {
+      "key": "TAKEOFF_LIFT",
+      "group": "飞行姿态与控高",
+      "type": "bool",
+      "default": true,
+      "label": "每段先垂直升高",
+      "note": "—"
+    },
+    {
+      "key": "MOUSE_PITCH",
+      "group": "飞行姿态与控高",
+      "type": "bool",
+      "default": true,
+      "label": "鼠标俯仰辅助控高",
+      "note": "—"
+    },
+    {
+      "key": "UI_REFRESH",
+      "group": "切人刷新",
+      "type": "bool",
+      "default": true,
+      "label": "切人刷新",
+      "note": "—"
+    },
+    {
+      "key": "UI_REFRESH_KEEP_W",
+      "group": "切人刷新",
+      "type": "bool",
+      "default": true,
+      "label": "切人期间不松 W",
+      "note": "老板明确要求。"
+    },
+    {
+      "key": "ALT_FLOW_RECORD",
+      "group": "诊断与留痕",
+      "type": "bool",
+      "default": false,
+      "label": "地物流速采样（仅记录）",
+      "note": "噪声大，不参与控高。"
+    },
+    {
+      "key": "SHOT_SCREEN_WGRAB",
+      "group": "诊断与留痕",
+      "type": "bool",
+      "default": true,
+      "label": "截图走 wgrab 合成",
+      "note": "关掉退回旧 BitBlt。"
+    },
+    {
+      "key": "MAP_SHOT_EVERY",
+      "group": "诊断与留痕",
+      "type": "int",
+      "default": 0,
+      "label": "飞行中每 N 秒截大地图",
+      "note": "0=关闭。"
+    }
+  ],
+  "scripts": [
+    {
+      "file": "助手界面.pyw",
+      "kind": "面板",
+      "verdict": "保留",
+      "note": "软件主面板（F120）：运行 / 模组开关 / 功能台账 / 脚本分区四页签，入口 打开助手界面.bat。"
+    },
+    {
+      "file": "fly_sweep.py",
+      "kind": "主程序",
+      "verdict": "保留",
+      "note": "飞行扫图主链路，5927 行。现役。"
+    },
+    {
+      "file": "fly_ui.py",
+      "kind": "面板",
+      "verdict": "已归档",
+      "note": "已被 F120 取代：独立窗口并入根目录 助手界面.pyw（四页签），本文件在 _archive_20261207/。"
+    },
+    {
+      "file": "check_funcs.py",
+      "kind": "自检",
+      "verdict": "保留",
+      "note": "产品日志锚点自检（=「简短日志」）：全 OK 才许试飞，末尾强制回放最近 6 项。F122 起每次额外跑根目录粗筛，列出【根目录未登记】。一键入口：根目录 体检.bat。"
+    },
+    {
+      "file": "feat_audit.py",
+      "kind": "自检",
+      "verdict": "保留",
+      "note": "台账覆盖体检（漏记检测）。"
+    },
+    {
+      "file": "feat_index.py",
+      "kind": "自检",
+      "verdict": "保留",
+      "note": "生成 功能清单.md。"
+    },
+    {
+      "file": "egg_hunt.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "精灵蛋识别（检测能力）。老板否决的是自动捡蛋动作，不是检测。"
+    },
+    {
+      "file": "sparkle_watch.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "闪光留档，tracks/list 子命令。"
+    },
+    {
+      "file": "sparkle_report.py",
+      "kind": "独立工具",
+      "verdict": "保留",
+      "note": "--csv 出清单。"
+    },
+    {
+      "file": "wgrab.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "抓帧，取代旧 BitBlt。"
+    },
+    {
+      "file": "win_lock.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "现役窗口锁定（fly_sweep/minimap_bound/nav_* 均用）。"
+    },
+    {
+      "file": "wlock.py",
+      "kind": "旧版本",
+      "verdict": "待定",
+      "note": "窗口锁定旧实现，被 win_lock 取代；但 mapctl.py/_test_* 仍 import，直接移走会让 mapctl 报错——先把 mapctl 改指 win_lock 再归档。"
+    },
+    {
+      "file": "win_guard.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "窗口存活/前台守卫。"
+    },
+    {
+      "file": "wguard.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "—"
+    },
+    {
+      "file": "aa_ui.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "界面状态识别（认不出主界面问题），fly_sweep 现役 import。"
+    },
+    {
+      "file": "nav_locate.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "AZMF+SIFT 定位，被 nav_map.py(v3) 依赖，随 v3 活着。"
+    },
+    {
+      "file": "nav_map.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "大地图定位 v3（F114 生效项），三版里的现役版。"
+    },
+    {
+      "file": "nav_map_v1.py",
+      "kind": "旧版本",
+      "verdict": "已归档",
+      "note": "v1，被 v3(F114) 取代，无活脚本引用。 ｜ 2026-12-07 已移入 _archive_20261207/（可逆）"
+    },
+    {
+      "file": "nav_map_v2.py",
+      "kind": "旧版本",
+      "verdict": "已归档",
+      "note": "v2，被 v3(F114) 取代，无活脚本引用。 ｜ 2026-12-07 已移入 _archive_20261207/（可逆）"
+    },
+    {
+      "file": "tp_map.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "M 图传送点识别/脱困，现役。"
+    },
+    {
+      "file": "tp_teleport.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "传送执行，现役。"
+    },
+    {
+      "file": "tp_goto.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "按最近目标传送，现役。"
+    },
+    {
+      "file": "tp_sweep.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "传送点周边定圈补扫。"
+    },
+    {
+      "file": "tp_ring.py",
+      "kind": "独立工具",
+      "verdict": "保留",
+      "note": "传送点周边定圈补扫（24KB，含实测铁律）。"
+    },
+    {
+      "file": "tp_ring2.py",
+      "kind": "旧版本",
+      "verdict": "已归档",
+      "note": "转一圈 v2，被 v6 取代。 ｜ 2026-12-07 已移入 _archive_20261207/（可逆）"
+    },
+    {
+      "file": "tp_ring3.py",
+      "kind": "旧版本",
+      "verdict": "已归档",
+      "note": "v3，被 v6 取代。 ｜ 2026-12-07 已移入 _archive_20261207/（可逆）"
+    },
+    {
+      "file": "tp_ring4.py",
+      "kind": "旧版本",
+      "verdict": "已归档",
+      "note": "v4，被 v6 取代。 ｜ 2026-12-07 已移入 _archive_20261207/（可逆）"
+    },
+    {
+      "file": "tp_ring5.py",
+      "kind": "旧版本",
+      "verdict": "已归档",
+      "note": "v5，被 v6 取代。 ｜ 2026-12-07 已移入 _archive_20261207/（可逆）"
+    },
+    {
+      "file": "tp_ring6.py",
+      "kind": "独立工具",
+      "verdict": "保留",
+      "note": "转一圈 v6（收敛式平移+就近），当前最新。"
+    },
+    {
+      "file": "tp_ring_live.py",
+      "kind": "独立工具",
+      "verdict": "保留",
+      "note": "实机转一圈（含三条滚轮铁律）。"
+    },
+    {
+      "file": "node_plan.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "按传送节点切区块规划。"
+    },
+    {
+      "file": "node_sweep.py",
+      "kind": "独立工具",
+      "verdict": "保留",
+      "note": "node_plan 的下游执行器，当前无主链路调用但可用。"
+    },
+    {
+      "file": "mapctl.py",
+      "kind": "独立工具",
+      "verdict": "保留",
+      "note": "地图操作唯一入口（先过 wlock.require）。注意：依赖已归档的 wlock，归档后需改指向 win_lock。"
+    },
+    {
+      "file": "map_bound.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "红线距离场，F01。"
+    },
+    {
+      "file": "minimap_bound.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "小地图视觉判界。"
+    },
+    {
+      "file": "terrain_guard.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "地形守卫。"
+    },
+    {
+      "file": "region_map.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "区域底图/坐标。"
+    },
+    {
+      "file": "bigmap_check.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "M 大图校验。"
+    },
+    {
+      "file": "sweep_log.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "扫图日志。"
+    },
+    {
+      "file": "icon_blob.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "图标团识别。"
+    },
+    {
+      "file": "reg_g2.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "底图配准（被 10+ 脚本引用，现役）。"
+    },
+    {
+      "file": "reg_sift.py",
+      "kind": "独立工具",
+      "verdict": "保留",
+      "note": "SIFT 配准探针，被 box_probe/zoom_probe 引用。"
+    },
+    {
+      "file": "homegate.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "家园→世界总览→城邦→传送门 v1，取代 homesafe。"
+    },
+    {
+      "file": "homesafe.py",
+      "kind": "旧版本",
+      "verdict": "已归档",
+      "note": "家园识别旧版，被 homegate 取代。 ｜ 2026-12-07 已移入 _archive_20261207/（可逆）"
+    },
+    {
+      "file": "homesafe_20261205_194810_438.py",
+      "kind": "备份副本",
+      "verdict": "已归档",
+      "note": "带时间戳的手工副本，正文已在 homesafe.py。 ｜ 2026-12-07 已移入 _archive_20261207/（可逆）"
+    },
+    {
+      "file": "build_map101.py",
+      "kind": "一次性",
+      "verdict": "已归档",
+      "note": "第二张大地图基础数据构建，产物已在 maps/；被 v3 取代。 ｜ 2026-12-07 已移入 _archive_20261207/（可逆）"
+    },
+    {
+      "file": "build_map101_v3.py",
+      "kind": "一次性",
+      "verdict": "保留",
+      "note": "v3 数据重建（坐标口径实测确认），需要重建时才用。"
+    },
+    {
+      "file": "rebuild_truth.py",
+      "kind": "一次性",
+      "verdict": "已归档",
+      "note": "重建 marks/tp_truth.json v2，已跑完。 ｜ 2026-12-07 已移入 _archive_20261207/（可逆）"
+    },
+    {
+      "file": "redline_tiles_hand.py",
+      "kind": "一次性",
+      "verdict": "已归档",
+      "note": "手绘边界红线瓦片，F17 已改官方边界源。 ｜ 2026-12-07 已移入 _archive_20261207/（可逆）"
+    },
+    {
+      "file": "redline_tiles_official.py",
+      "kind": "独立工具",
+      "verdict": "保留",
+      "note": "F18 官方边界烤瓦片（AP 显示用）。"
+    },
+    {
+      "file": "calib_region.py",
+      "kind": "独立工具",
+      "verdict": "保留",
+      "note": "通用大地图标定，方案 A。"
+    },
+    {
+      "file": "auto_label.py",
+      "kind": "一次性",
+      "verdict": "已归档",
+      "note": "离线标注器（碰撞段判别），数据采集阶段用。 ｜ 2026-12-07 已移入 _archive_20261207/（可逆）"
+    },
+    {
+      "file": "apm_clear_sweep.py",
+      "kind": "独立工具",
+      "verdict": "保留",
+      "note": "AP 扫图记录清理，运维偶尔用。"
+    },
+    {
+      "file": "apm_guard.py",
+      "kind": "能力模块",
+      "verdict": "保留",
+      "note": "AP 引入守卫，被 verify_against_apm 引用。"
+    },
+    {
+      "file": "_test_wlock_20261205_030558_432.py",
+      "kind": "备份副本",
+      "verdict": "已归档",
+      "note": "带时间戳测试副本。 ｜ 2026-12-07 已移入 _archive_20261207/（可逆）"
+    },
+    {
+      "file": "flash_radar.py",
+      "kind": "独立工具",
+      "verdict": "保留",
+      "note": "F121 闪光雷达：常驻独立进程（模板匹配 + 紫像素双判据），命中有响铃，F9 手采模板 / F10 退。面板「运行」页与 0-一键开始.bat 在用。与 sparkle_watch 链路（F89/F110）功能重叠，留哪套待老板定夺。"
+    }
+  ]
+}

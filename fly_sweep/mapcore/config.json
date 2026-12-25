@@ -1,0 +1,16 @@
+{
+  "geometry": "840x650+678+305",
+  "zoom": 0.08,
+  "hz": 5.0,
+  "region": "xysg",
+  "last_region": "xysg",
+  "manual_minimap": {},
+  "migration_handled": true,
+  "calibration": {
+    "1600x900": [
+      120.40563201904297,
+      102.94961547851562,
+      76.92745934311223
+    ]
+  }
+}

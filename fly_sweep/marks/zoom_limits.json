@@ -1,0 +1,7 @@
+{
+ "closest_notches_above_default": 40,
+ "widest_notches_below_closest": 40,
+ "total_ranks_if_default_included": 81,
+ "note": "格数按单格慢发实测；1 格 = 1 档的间隔数，档数 = 间隔+1",
+ "wheel_gap_s": 0.14
+}

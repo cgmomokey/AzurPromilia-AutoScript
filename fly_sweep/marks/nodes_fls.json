@@ -1,0 +1,323 @@
+{
+ "region": "fls",
+ "map_file": "tc-101000",
+ "region_names": [
+  "丰饶谷地",
+  "融冬湖",
+  "迷迹森林",
+  "终战之痕"
+ ],
+ "cell": 16,
+ "block_m": 704,
+ "stats": {
+  "valid_cells": 0,
+  "cov_cells": 0,
+  "pct": 0.0,
+  "nodes": 30,
+  "blocks": 129,
+  "gap_blocks": 129,
+  "block_m": 704
+ },
+ "nodes": [
+  {
+   "index": 100,
+   "name": "幻域兽·柯瑞夏",
+   "type": "boss",
+   "x": 3268.28,
+   "y": 4636.38,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 101,
+   "name": "幻域兽·阿玛尔蒂亚",
+   "type": "boss",
+   "x": 6534.59,
+   "y": 1423.77,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 102,
+   "name": "炎鬃霸主",
+   "type": "boss",
+   "x": 3937.73,
+   "y": 5684.92,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 103,
+   "name": "雷冠牦",
+   "type": "boss",
+   "x": 5343.43,
+   "y": 832.67,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 0,
+   "name": "融冬湖·星脉节点",
+   "type": "teleport",
+   "x": 3541.57,
+   "y": 2062.05,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 1,
+   "name": "弗利斯城·星脉节点",
+   "type": "teleport",
+   "x": 2918.91,
+   "y": 3401.55,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 2,
+   "name": "新芽山谷",
+   "type": "teleport",
+   "x": 1188.46,
+   "y": 2599.55,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 3,
+   "name": "迷迹森林·星脉节点",
+   "type": "teleport",
+   "x": 2449.83,
+   "y": 5034.08,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 4,
+   "name": "终战之痕·星脉节点",
+   "type": "teleport",
+   "x": 4255.91,
+   "y": 5765.82,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 5,
+   "name": "贡多洛镇·简易节点",
+   "type": "teleport",
+   "x": 4256.33,
+   "y": 4179.23,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 6,
+   "name": "护林员之家·简易节点",
+   "type": "teleport",
+   "x": 2195.11,
+   "y": 2041.26,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 7,
+   "name": "缤纷巡游团·简易节点",
+   "type": "teleport",
+   "x": 2018.92,
+   "y": 3995.27,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 8,
+   "name": "花林幽境·简易节点",
+   "type": "teleport",
+   "x": 1657.6,
+   "y": 5770.14,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 9,
+   "name": "壬阳关·简易节点",
+   "type": "teleport",
+   "x": 5134.07,
+   "y": 6441.7,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 10,
+   "name": "执言者祭坛·简易节点",
+   "type": "teleport",
+   "x": 4346.69,
+   "y": 2482.64,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 11,
+   "name": "融冬飞瀑·简易节点",
+   "type": "teleport",
+   "x": 3426.42,
+   "y": 1295.02,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 12,
+   "name": "瀑布湖·简易节点",
+   "type": "teleport",
+   "x": 3338.21,
+   "y": 6573.2,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 13,
+   "name": "传送点",
+   "type": "teleport",
+   "x": 4533.55,
+   "y": 2591.46,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 14,
+   "name": "传送点",
+   "type": "teleport",
+   "x": 3098.36,
+   "y": 3764.19,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 15,
+   "name": "传送点",
+   "type": "teleport",
+   "x": 2746.11,
+   "y": 4021.83,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 16,
+   "name": "传送点",
+   "type": "teleport",
+   "x": 3095.6,
+   "y": 3273.83,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 17,
+   "name": "传送点",
+   "type": "teleport",
+   "x": 3378.5,
+   "y": 3536.49,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 18,
+   "name": "传送点",
+   "type": "teleport",
+   "x": 3378.9,
+   "y": 3438.48,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 19,
+   "name": "传送点",
+   "type": "teleport",
+   "x": 2290.05,
+   "y": 4846.19,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 20,
+   "name": "传送点",
+   "type": "teleport",
+   "x": 3137.96,
+   "y": 3258.12,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 21,
+   "name": "传送点",
+   "type": "teleport",
+   "x": 1416.72,
+   "y": 4976.21,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 22,
+   "name": "传送点",
+   "type": "teleport",
+   "x": 3649.76,
+   "y": 1812.0,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 23,
+   "name": "传送点",
+   "type": "teleport",
+   "x": 2620.86,
+   "y": 3153.73,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 24,
+   "name": "传送点",
+   "type": "teleport",
+   "x": 1388.71,
+   "y": 2992.11,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  },
+  {
+   "index": 25,
+   "name": "丰饶谷地·简易节点",
+   "type": "teleport",
+   "x": 1691.52,
+   "y": 2532.25,
+   "blocks": 0,
+   "gap": 0,
+   "pct": 0.0
+  }
+ ]
+}

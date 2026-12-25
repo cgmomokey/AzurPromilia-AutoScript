@@ -1,0 +1,24 @@
+{
+ "generated_at": "2026-12-05T11:52:56",
+ "note": "px = k*api + off；k≈0.5 表示 api 用 8192 空间而真值 px 用 4096",
+ "zones": {
+  "fls": {
+   "n": 14,
+   "api_same_name": 14,
+   "dup": 0,
+   "k": 0.5,
+   "off": 0.0,
+   "resid_mean": 0.003,
+   "resid_max": 0.005
+  },
+  "xysg": {
+   "n": 13,
+   "api_same_name": 14,
+   "dup": 1,
+   "k": 0.5,
+   "off": 0.0,
+   "resid_mean": 0.002,
+   "resid_max": 0.005
+  }
+ }
+}

@@ -1,0 +1,15 @@
+{
+  "minimap_m_per_px": 0.78,
+  "calibrated_at": "2026-12-06T01:20:00",
+  "method": "AP-coordinate regression: edge_px = A*x + B*y + C over 3 independent sample groups (19 points)",
+  "raw": {
+    "group_to65": {"n": 5, "grad": 0.33119, "m_per_px": 0.774, "resid_mean": 0.45},
+    "group_to257": {"n": 6, "grad": 0.31104, "m_per_px": 0.824, "resid_mean": 0.22},
+    "group_to180": {"n": 8, "grad": 0.34672, "m_per_px": 0.739, "resid_mean": 0.21}
+  },
+  "m_per_px_mean": 0.779,
+  "m_per_px_std": 0.042,
+  "rel_std": 0.054,
+  "ap_unit_meter": 0.2563,
+  "note": "K=0.2563 m/AP-unit 来自 APbetterMap m_per_px，且 AP 坐标实测 = 1.973 x 4096底图px（8192 底图）自洽；小地图半径 77px ≈ 60m"
+}

@@ -1,0 +1,78 @@
+{
+ "_meta": {
+  "name": "M图缩放档位权威表（21 档 / s 口径）",
+  "measured_at": "2026-12-07 09:41~09:48",
+  "project": "J:\\GAL\\蓝色星原助手\\fly_sweep",
+  "client": "客户区 1600x900 原始帧，窗口锁定 hwnd=4787748（AzurPromilia）",
+  "method": "底图 reg_sift.base_kp('fls', 2048) SIFT+RANSAC 配准；每帧做 k=1.0/0.85/0.72/0.62/0.55/0.5/0.42/0.38/0.32/0.26/0.2 共 11 级降采样，取 11 级一致解（agree=11）",
+  "s_definition": "s = 客户区像素 / 底图 4096 像素 的缩放比；view_scale(rank) = 0.5 / s(rank)（旧接口 money 口径不变）",
+  "hard_rules": [
+   "档号一律用绝对档号：1 = 最广，11 = 默认（按 M 开图），21 = 最放大；禁止再写 0 基或相对格数而不标注基准",
+   "滚轮一格 = 一档（实测逐格单调，11 级配准全一致）",
+   "读数一律用 s，不得把档号当尺度用；需要档号时用 s_to_rank，需要尺度时用 s_of_rank"
+  ],
+  "superseded": [
+   "旧 marks/zoom_rank_precise.json 的 down_scales 索引 = 相对格数，被误当成绝对档号，导致档号偏 1（旧说第 7 档 s=1.046 是错的）",
+   "旧 marks/zoom_limits.json 的 total_ranks_if_default_included=81 与本表 21 档冲突，作废",
+   "旧 marks/zoom_rank_precise.json total_ranks=22（端点重复计数）作废，实际 21 档"
+  ]
+ },
+ "ladder": [
+  {"rank": 1,  "s": 0.39062, "note": "最广档（上滚 24 格可达，可复现）"},
+  {"rank": 2,  "s": 0.49983},
+  {"rank": 3,  "s": 0.60903},
+  {"rank": 4,  "s": 0.71821},
+  {"rank": 5,  "s": 0.82744},
+  {"rank": 6,  "s": 0.93679},
+  {"rank": 7,  "s": 1.04596},
+  {"rank": 8,  "s": 1.15516, "note": "工作档：默认档下滚 3 格 = 老板口称的『第 7 档』"},
+  {"rank": 9,  "s": 1.26433},
+  {"rank": 10, "s": 1.37353},
+  {"rank": 11, "s": 1.48278, "note": "默认档（按 M 开图即此档，实测 d0 多次复现 1.48274~1.48279）"},
+  {"rank": 12, "s": 1.59199},
+  {"rank": 13, "s": 1.70129},
+  {"rank": 14, "s": 1.81031},
+  {"rank": 15, "s": 1.91942},
+  {"rank": 16, "s": 2.02860},
+  {"rank": 17, "s": 2.13787},
+  {"rank": 18, "s": 2.24703},
+  {"rank": 19, "s": 2.35634},
+  {"rank": 20, "s": 2.46518},
+  {"rank": 21, "s": 2.57460, "note": "最放大档（默认上滚 12 格与 24 格结果同值 = 壁）"}
+ ],
+ "work_rank": {
+  "rank": 8,
+  "s": 1.15516,
+  "from_default_notches_down": 3,
+  "boss_call": "老板嘴里的『第 7 档』= 本表第 8 档，唯一差别是数数起点，不是尺度分歧"
+ },
+ "default_rank": {"rank": 11, "s": 1.48278},
+ "widest_rank": {"rank": 1, "s": 0.39062},
+ "closest_rank": {"rank": 21, "s": 2.57460},
+ "total_ranks": 21,
+ "evidence_files": [
+  "marks/zoom5_abs_20261207.json（d0/w3/b3/widest/u1/u2，agree=11）",
+  "marks/zoom_zoom6_abs.json（d0/up1/up2/up3/back4/dn1/dn2，agree=11）",
+  "marks/zoom_zoom7_abs.json（d0/m1=2.5746/m2=2.57463/w0=0.39063，证明两端有壁）",
+  "marks/zoom_zoom8_abs.json（d0/p1..p9 逐格，agree=11）",
+  "marks/zoom_ladder_abs_20261207.json（a00..a06 交叉验证）",
+  "temp/zoom5、temp/zoom6、temp/zoom7、temp/zoom8（原始帧）",
+  "temp/measure_v5.log ~ measure_v8.log（场景已用 aa_ui.probe 确认为 bigmap，非盲按）"
+ ],
+ "fade_in": {
+  "measured_at": "2026-12-07 09:41",
+  "scene": "关图态按 M 开图，30 帧连拍，跨度约 1.22s",
+  "findings": {
+   "map_content_appears": "约 0.5s 后才出现地图内容（帧 0~12 为上一态残留/过渡黑屏）",
+   "template_score_ramp": "地图出现后模板 top 分从 0.62~0.65 单调升到 0.796，1.2s 时仍在上升",
+   "frame_diff_to_settled": "与末帧灰度差 127.8 → f22 24.85 → f25 8.49 → f28 3.66 → f29 0"
+  },
+  "conclusion": "开图/缩放/拖动后画面存在约 1.2s 渐变期；渐变期内模板得分贴身 SCORE_MIN=0.62，会漏检或错配。这解释了『有些传送点要地图打开 1 秒左右才淡入』",
+  "action": "任何开图/拖拽/缩放后不得立刻单帧锚定，须等画面稳定（连续两帧 top 分差<0.02 或灰度差<8），上限 2.5s"
+ },
+ "not_done": [
+  "本轮只做测量与记录，未改任何 .py 常量（S_MIN=1.20 / S_MAX=1.12 / _fit_zoom 触发条件仍旧），代码统一留待下一步独立改动 + 实机验证",
+  "拖动/缩放后的淡入时序未单独测量（本轮只测了开图瞬间）",
+  "高放大档（rank 15~21）下图标模板是否仍可识别未验证"
+ ]
+}

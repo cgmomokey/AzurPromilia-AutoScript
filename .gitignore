@@ -1,0 +1,33 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+
+# ---- 运行期产物（不入库）----
+fly_sweep/temp/
+fly_sweep/logs/
+fly_sweep/output/
+fly_sweep/records/*
+!fly_sweep/records/.gitkeep
+fly_sweep/cov/
+fly_sweep/lab/
+fly_sweep/backup/
+fly_sweep/_archive_*/
+fly_sweep/_backup*/
+*.log
+*.png.tmp
+
+# ---- 大体积资源（请从 Release 的完整包获取）----
+fly_sweep/data/
+fly_sweep/mapcore/*
+!fly_sweep/mapcore/config.json
+
+# ---- 本地环境/打包产物 ----
+_internal/
+*.exe
+界面配置.local.json
+.env
+.venv/
+venv/

@@ -1,0 +1,33 @@
+{
+  "region": "fls",
+  "task": "full",
+  "legs": "10",
+  "leg": "400",
+  "lane": "150",
+  "egg": true,
+  "force_ring": true,
+  "switch_map": false,
+  "sweep_all": true,
+  "block_thr": "0",
+  "pass_ratio": "5",
+  "cov_goal": "76",
+  "gate_retry": "2",
+  "s_run": true,
+  "s_mode": "cover",
+  "pose_watch": true,
+  "auto_clean": true,
+  "keep_days": "1",
+  "map_hist": false,
+  "mapf_on": true,
+  "mapf_xy": [
+    873,
+    83
+  ],
+  "mapf_wh": [
+    526,
+    534
+  ],
+  "mapf_scale": null,
+  "打赏地址": "https://ifdian.net/a/momokey",
+  "topmost": false
+}
