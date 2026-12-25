@@ -1,30 +1,45 @@
-# 蓝源扫图助手 · 源码仓库
+# AzurPromilia-AutoScript · 蓝源扫图助手
 
-蓝色星原旅谣 的本地视觉扫图/定位辅助工具。纯本地运行，不联网、不读内存、不改游戏文件，
-所有判断都来自屏幕画面（GDI 抓屏 + OpenCV 模板/特征匹配）。
+**蓝色星原：旅谣（Azur Promilia）自动扫图 / 传送挂机助手**——本地视觉识别，免 root，不改游戏文件，
+支持定时挂机、内置地图定位与涂黄。纯本地运行，不联网、不读内存，所有判断都来自屏幕画面
+（GDI 抓屏 + OpenCV 模板/特征匹配）。
 
-- 作者：momokey
-- 支持作者：https://ifdian.net/a/momokey
-- 版本：源码 2026-12-25 · 与 EXE 版 20261224_F434 同源（F428 权限启动链 /
-  F431 前置传送熔断 + reg_sift 补件 / F432 定时 F10 不重启 / F433 启动入口整理 /
-  F434 单文件 exe 封包 / F451-F454 窗口枚举与停止链修复）
+> ## ⬇️ 想直接用？不用看下面的源码说明
+> **[点这里下载完整包（免装 Python，解压双击即用）](../../releases/latest)**
+>
+> 下载 `AzurPromilia-AutoScript_EXE_*.zip` → 解压到任意目录 → 双击 `蓝源扫图助手.exe`。
+> **所有资源（导航特征 data、内嵌地图 mapcore、Python 运行时）都已内置在这一个压缩包里**，
+> 不需要 clone 本仓库、不需要装 Python、不需要另外补文件。
 
-> 本仓库是**源码**仓库；想要双击即用的打包版，去 [Releases](../../releases) 下载
-> `蓝源扫图助手_EXE版_*.zip`（免装 Python）。
+| | |
+| --- | --- |
+| 游戏 | 蓝色星原：旅谣 / Azur Promilia |
+| 系统 | Windows 10 / 11 64 位 |
+| 权限 | 不需要 root、不需要管理员（除非游戏本身以管理员运行） |
+| 依赖 | 打包版零依赖；源码运行需 Python 3.11 |
+| 作者 | momokey · 支持作者：https://ifdian.net/a/momokey |
+| 版本 | 源码 2026-12-25 · 与 EXE 版 20261224_F434 同源（F428 权限启动链 / F431 前置传送熔断 + reg_sift 补件 / F432 定时 F10 不重启 / F433 启动入口整理 / F434 单文件 exe 封包 / F451-F454 窗口枚举与停止链修复） |
+
+> 本仓库放的是**源码**，方便查看/二次开发。普通用户请直接走上面的 Release 完整包。
 
 ## 从源码运行
 
 ```bash
-git clone https://github.com/cgmomokey/lanyuan-sweep.git
-cd lanyuan-sweep
+git clone https://github.com/cgmomokey/AzurPromilia-AutoScript.git
+cd AzurPromilia-AutoScript
 pip install -r requirements.txt
 python 助手界面.pyw
 ```
 
-**缺大资源要先补**：`fly_sweep/data/`（约 70 MB 导航/识别特征）与 `fly_sweep/mapcore/`
-（约 195 MB 内嵌地图瓦片与特征）因体积过大未入库，请从 Releases 的完整包里把这两个目录
-整份拷到本仓库的 `fly_sweep/` 下，否则定位与涂黄会报缺资源。其余代码、模板图、地图底图、
-配置均已包含。
+**源码运行需补大资源**：`fly_sweep/data/`（约 70 MB 导航/识别特征）与 `fly_sweep/mapcore/`
+（约 195 MB 内嵌地图瓦片与特征）是游戏资源/缓存，体积达 265 MB 且会随版本频繁变动，
+所以没有放进 git（否则每次 clone 都要拖几百 MB 历史）。补法二选一：
+
+1. **推荐**：下载 [Release 完整包](../../releases/latest)，把包里的 `fly_sweep/data`、
+   `fly_sweep/mapcore` 两个目录整份拷到本仓库的 `fly_sweep/` 下即可；
+2. 只用打包版的话根本不用 clone 仓库 —— 完整包里代码、资源、Python 运行时全都齐了。
+
+缺这两个目录时，定位与涂黄会报缺资源。其余代码、模板图、地图底图、配置均已入库。
 
 环境：Windows 10/11 64 位 + Python 3.11（`requirements.txt`：numpy / opencv-python /
 pillow / psutil）。无显卡依赖，全部 CPU 视觉计算。
@@ -93,7 +108,7 @@ Windows 的 **UIPI** 会把助手发给游戏的按键**静默丢弃**——不�
 ## 四、目录结构
 
 ```
-lanyuan-sweep/
+AzurPromilia-AutoScript/
 ├─ 助手界面.pyw              # 界面主程序（源码入口）
 ├─ 界面配置.json             # 面板配置（含打赏地址）
 ├─ requirements.txt          # 依赖清单
