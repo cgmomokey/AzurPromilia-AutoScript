@@ -578,7 +578,10 @@ def truth_points(zone="fls"):
         #   （worldmap_101=fls / worldmap_100=xysg），点中它就能反推"我在哪张图"。
         return (t["name"], float(t["lng"]), 8192.0 - float(t["lat"]), t.get("id"))
     for t in m.get("teleports") or []:
-        if t.get("name") and t.get("lng") is not None and t.get("lat") is not None:
+        # ★ F406（2026-12-26 老板）：panel_btn="none" 的门（弗利斯城·星脉节点：点开是活动面板、
+        #   右下无传送按钮）照样进门账与覆盖统计，但**不进点击传送名册**，免得白点一次空转。
+        if t.get("name") and t.get("lng") is not None and t.get("lat") is not None \
+                and (t.get("panel_btn") or "传送") == "传送":
             norm.append(_ap(t))
     for t in m.get("boss_teleports") or []:
         # ★ F244（2026-12-11）：BOSS 准入现在看名册的两个真值字段，不再靠模板猜：

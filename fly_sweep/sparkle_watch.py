@@ -339,16 +339,17 @@ _AZ_GUESS = [os.environ.get("FLY_SPARKLE_AZ_GUESS", "1")
 CONF_FAR_M = 250.0
 
 # ★ F420（2026-12-24 老板口径：「F382 做了，但是别上线，作为对照测试」）
-#   把 F382 的遗留「真距离依赖真 OCR」接通，但**默认关闭**：开关关着时 live_tap
-#   行为与 F382 落地版一字不差（dist_m 恒 None → 虚标落玩家位置 + 方位角 + conf_m=250）。
-#   FLY_SPARKLE_DIST_OCR=1 才启用 OCR 读数；模式由 FLY_SPARKLE_DIST_OCR_MODE 决定：
-#     record（默认）→ 只把 OCR 读数写进落账**对照字段** dist_ocr / dist_conf / dist_why，
-#                     落点、置信度、判定门槛全部不动（这就是"对照测试"）；
-#     apply        → 真把 OCR 米数喂给 ui_guess_world 算世界坐标（属于上线动作，
-#                     需老板单独点头，本文件默认不启用）。
-_DIST_OCR = [os.environ.get("FLY_SPARKLE_DIST_OCR", "0").strip().lower()
+#   把 F382 的遗留「真距离依赖真 OCR」接通，原先默认关闭当对照。
+# ★ F472（2026-12-31 老板拍板：「以现在这个实际的截图，OCR 确认的米数 m 数字为判断点，
+#   同时采集的小地图位置为准，这么做」）—— 本功能正式上线，默认值改为**开启 + apply**：
+#     · 判断点 = 当帧截图上闪光图标下方那个距离数字（OCR 读出的真米数 m），
+#       闪光簇合并中心、虚标/实标分档、减淡档位全部只认这个 m（见 embed_map F472）；
+#     · 落点 = 同一帧截图里的小地图定位结果（mm_pose()，不再用 read_pos 的缓存解）；
+#   仍保留环境变量回退：FLY_SPARKLE_DIST_OCR=0 可关回老行为，
+#   FLY_SPARKLE_DIST_OCR_MODE=record 可只记对照字段不改落点（排障用）。
+_DIST_OCR = [os.environ.get("FLY_SPARKLE_DIST_OCR", "1").strip().lower()
              not in ("0", "", "false", "off", "no")]
-_DIST_OCR_MODE = [(os.environ.get("FLY_SPARKLE_DIST_OCR_MODE", "record") or "record").strip().lower()]
+_DIST_OCR_MODE = [(os.environ.get("FLY_SPARKLE_DIST_OCR_MODE", "apply") or "apply").strip().lower()]
 DIST_OCR_MIN_CONF = 0.70      # 单通道最低置信
 _DIST_OCR_AGREE_M = 8.0       # 严/松双掩码读数差 <= 8m 才算一致取均值
 _DIST_LAST = [{}]             # 最近一次 OCR 对照结果（只供日志/UI 回看，不参与判定）
@@ -472,8 +473,24 @@ def live_tap(dets=None, st=None, img=None):
     """
     if not _SPARKLE_TAP[0] or not dets or not st:
         return 0
+    # ★ F472（2026-12-31 老板口径「同时采集的小地图位置为准」）：
+    #   同一帧整帧先算小地图位置，拿到就用它当落点基准（坐标 + 朝向都以这张截图为准）；
+    #   算不出来（图标不在小地图可见范围、匹配分不够）才如实退回 st 里的老解，
+    #   并在落账字段 pos_src 里标明这一条到底用的哪一路 —— 不混、不猜。
+    _mm = None
+    if _MM_POSE[0] and img is not None:
+        try:
+            _mm = mm_pose(img, _REGION[0] or None)
+        except Exception:
+            _mm = None
+    _pst = st
+    if _mm is not None:
+        _pst = dict(st)
+        _pst["x"], _pst["y"] = _mm["x"], _mm["y"]
+        if _mm.get("heading") is not None:
+            _pst["heading"] = _mm["heading"]
     try:
-        px, py = float(st.get("x")), float(st.get("y"))
+        px, py = float(_pst.get("x")), float(_pst.get("y"))
     except (TypeError, ValueError):
         return 0
     reg = _REGION[0] or ""
@@ -503,38 +520,129 @@ def live_tap(dets=None, st=None, img=None):
             # ★ F382：虚标位置＝玩家当前位置（老板要的「大致范围」），方位角单独记 az；
             #   拿不到真实距离就不许推出世界坐标 —— ui_guess_world 在无 dist_m 时恒 None。
             # ★ F420 对照（默认关）：只有开关打开才读真距离；关着时零开销、行为一字不变。
-            _dmeta = None
+            # ★ F472：pos_src 明确写清这一条落点来自哪一路（mm=当帧小地图解算 / live=老解），
+            #   pos_drift_m 记「截图解算位置」与老解相差多少米 —— 事后看飘的程度就查它。
+            _dmeta = {"pos_src": ("mm" if _mm is not None else "live")}
             _dm = None
+            if _mm is not None:
+                _dmeta["mm_score"] = _mm.get("score")
+                _dmeta["mm_ms"] = _mm.get("ms")
+            else:
+                _lp = _MM_POSE_LAST[0] or {}
+                _dmeta["mm_why"] = _lp.get("why") or _lp.get("reject")
+            try:
+                _kk = float(getattr(em, "M_PER_UNIT", 0.30518) or 0.30518)
+                _dmeta["pos_drift_m"] = round(
+                    (((px - float(st.get("x"))) ** 2 + (py - float(st.get("y"))) ** 2) ** 0.5)
+                    * _kk, 1)
+            except (TypeError, ValueError):
+                pass
             if _DIST_OCR[0] and img is not None and len(d) > 3:
                 try:
                     _r = ocr_dist_m(img, float(d[0]), float(d[1]), float(d[2]), float(d[3]))
-                    _dmeta = {"dist_ocr": _r.get("m"), "dist_conf": _r.get("conf"),
-                              "dist_why": _r.get("why")}
-                    _DIST_LAST[0] = dict(_dmeta)
+                    _dmeta.update({"dist_ocr": _r.get("m"), "dist_conf": _r.get("conf"),
+                                   "dist_why": _r.get("why")})
+                    _DIST_LAST[0] = {"dist_ocr": _r.get("m"), "dist_conf": _r.get("conf"),
+                                     "dist_why": _r.get("why"),
+                                     "pos_src": _dmeta.get("pos_src")}
                     if _r.get("m") and (_r.get("conf") or 0) >= DIST_OCR_MIN_CONF:
                         _dm = int(_r["m"])
                 except Exception:
-                    _dmeta = None
-                    _dm = None
+                    pass
             gx, gy, gc = px, py, CONF_FAR_M
-            _az = ui_guess_az(st, bx)
+            _az = ui_guess_az(_pst, bx)
             if _AZ_GUESS[0]:
-                # ★ F420：只有 apply 模式才把真距离喂进坐标推算（那算上线）；
-                #   record 模式产出的 dist_ocr 字段仅供后续对照，落点仍是 F382 虚标。
-                _g = ui_guess_world(st, bx, by, _dd,
+                # ★ F472：默认 apply —— 「OCR 米数 m + 当帧小地图位置/朝向」直接算落点；
+                #   record 模式只记对照字段，落点仍退回老虚标（排障用）。
+                _g = ui_guess_world(_pst, bx, by, _dd,
                                     dist_m=(_dm if (_DIST_OCR_MODE[0] == "apply" and _dm) else None))
                 if _g is not None:
                     gx, gy, gc = _g
+            # ★ F466（2026-12-30 老板口径）：落账同时留两张 200×200 小图 ——
+            #   shot=确认截图（闪光图标 + 右侧白色距离数字）、mm_shot=小地图截图。
+            #   老板要的是「事后能拿坐标和小地图互相二次确认」，所以两张图同尺寸、同时间戳配对；
+            #   截图异常一律当没有图，绝不影响落账与判定。
+            _sh = None
+            try:
+                import sparkle_shots as _sht
+                _sh = _sht.save_pair(img, d, reg, gx, gy)
+            except Exception:
+                _sh = None
             ok = em.live_append(gx, gy, reg, tag="tpl",
                                 score=(d[4] if len(d) > 4 else None), dd=_dd,
                                 v=0, src="ui3d", conf_m=gc,
-                                obs_x=px, obs_y=py, az=_az, extra=_dmeta)
+                                obs_x=px, obs_y=py, az=_az, extra=_dmeta,
+                                **(_sh or {}))
         except Exception:
             ok = False
         if ok:
             _TAP_LAST[0] = (px, py, bx, by, now)
             n += 1
     return n
+
+
+# ★ F472（2026-12-31 老板口径：「同时采集的小地图位置为准」）
+#   落点不再只靠 read_pos() 那条链 —— 它会把 2s 内的旧解当实时值放行，玩家一移动整簇就飘
+#   （12-31 实测 (3348,1842) 与同秒真值 (1692,2540) 差 1797m、(1290,3636) 与 (2462,2486) 差 501m）。
+#   这里改成**当帧整帧**直接经 mapcore 解小地图圆心：与主链同一套模板匹配与 Tracker，
+#   拿到的是「这一张截图里玩家在哪、朝哪」，算不出就返回 None 如实退回老路，绝不猜。
+_MM_POSE = [os.environ.get("FLY_SPARKLE_MM_POSE", "1").strip().lower()
+            not in ("0", "", "false", "off", "no")]
+_MM_POSE_MIN_SCORE = float(os.environ.get("FLY_SPARKLE_MM_SCORE", "0.55") or 0.55)
+_MM_POSE_LAST = [{}]           # 最近一次小地图解算结果（只给日志/UI 回看，不参与判定）
+
+
+def mm_pose(img, region=None):
+    """★ F472：当帧截图 → 小地图定位 → 玩家位姿 dict；算不出/低置信返回 None。
+
+    返回 {x, y, heading, score, margin, region, low_conf, loose, ms, source="mm_shot"}
+    与 read_pos() 的区别只有一条：**不用任何缓存解**，只认这一帧图上算出来的结果。
+    """
+    if img is None or getattr(img, "size", 0) == 0:
+        _MM_POSE_LAST[0] = {"why": "no_img"}
+        return None
+    wh = _LAST_WH[0]
+    if not wh:
+        _MM_POSE_LAST[0] = {"why": "no_wh"}
+        return None
+    try:
+        import mapcore_locate as _ml
+    except Exception as _e:
+        _MM_POSE_LAST[0] = {"why": "no_module:%r" % (_e,)}
+        return None
+    t0 = time.time()
+    try:
+        r = _ml.read_frame(img, (int(wh[0]), int(wh[1])),
+                           region=(region or _REGION[0] or None))
+    except Exception as _e:
+        _MM_POSE_LAST[0] = {"why": "err:%r" % (_e,), "ms": int((time.time() - t0) * 1000)}
+        return None
+    ms = int((time.time() - t0) * 1000)
+    if not r or not r.get("fix"):
+        _MM_POSE_LAST[0] = {"why": "no_fix",
+                            "err": (r or {}).get("err"), "ms": ms}
+        return None
+    try:
+        score = (None if r.get("score") is None else float(r.get("score")))
+    except (TypeError, ValueError):
+        score = None
+    out = {"x": float(r["x"]), "y": float(r["y"]),
+           "heading": (None if r.get("heading") is None else float(r["heading"])),
+           "score": score,
+           "margin": r.get("margin"),
+           "region": r.get("region"),
+           "low_conf": bool(r.get("low_conf")),
+           "loose": bool(r.get("loose")),
+           "ms": ms, "source": "mm_shot"}
+    _MM_POSE_LAST[0] = dict(out)
+    # 两道不许放行的口子：低置信（界面假指针）与匹配分过低 —— 都不许拿来当落点。
+    if out["low_conf"]:
+        _MM_POSE_LAST[0]["reject"] = "low_conf"
+        return None
+    if score is not None and score < _MM_POSE_MIN_SCORE:
+        _MM_POSE_LAST[0]["reject"] = "low_score"
+        return None
+    return out
 
 
 def read_pos(timeout=2.0):
@@ -738,6 +846,29 @@ def _roll_samples_clean():
         print("[sparkle_samples_clean] 清理跳过: %s" % exc)
 
 
+# ---- ★ F466（2026-12-30 老板口径）：「源码版的一致保留三天，公开版的一天就行了」。
+#      marks/sparkle_shots 是 F466 新增的「确认截图 + 小地图截图」留档，**不跟 sparkle_samples
+#      混清**：那边是判据样本（SAMPLE_COOL / judge|reject 口径），这边是事后回溯证据，
+#      保留期也不同（源码 3 天 / 公开版 1 天，sparkle_shots.keep_days() 自己判）。
+#      同样挂 04:00 日切、同一天只跑一次；天数由脚本自己算，这里不传 --days。
+_ROLL_SHOTS = {"day": ""}
+
+
+def _roll_sparkle_shots():
+    """04:00 日切顺带清 sparkle_shots 过期截图。异常一律吞掉，失败下次日切再试。"""
+    day = time.strftime("%Y-%m-%d", time.localtime(time.time() - 4 * 3600))
+    if _ROLL_SHOTS["day"] == day:
+        return
+    try:
+        import sparkle_shots as _ss
+        res = _ss.clean(None, True)          # days=None → 源码3天/公开版1天
+        _ss.log_clean(res)
+        print("[sparkle_shots_clean] %s" % (res,))
+        _ROLL_SHOTS["day"] = day
+    except Exception as exc:
+        print("[sparkle_shots_clean] 清理跳过: %s" % exc)
+
+
 def _roll_state():
     """每 60s 检查一次是否跨过 04:00。出错一律吞掉，不能影响挂机主流程。"""
     now = time.time()
@@ -754,6 +885,7 @@ def _roll_state():
         print(f"[sparkle_state] 日切检查跳过: {exc}")
     _roll_apm_progress()      # 第 5 步：黄层 + 刷奇波记录也一起翻篇
     _roll_samples_clean()     # ★ F384：顺带把 marks/sparkle_samples 里非当天的截图删掉
+    _roll_sparkle_shots()     # ★ F466：顺带清 marks/sparkle_shots（源码3天/公开版1天）
 
 
 # 轨迹式记录（推荐路径）：把"一次现身"归并为一条轨迹，而非逐次截图

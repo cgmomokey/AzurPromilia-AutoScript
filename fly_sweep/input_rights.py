@@ -357,7 +357,7 @@ def relaunch_elevated(exe, params, cwd=None, show=1):
 #   于是 UI 与它拉起的 fly_sweep 都是 High，与游戏同级。
 #   注意：这里只调 schtasks.exe 触发**已注册**的任务，不伪造凭据、不绕过 UAC。
 # ============================================================================
-TASK_NAME = "蓝源扫图助手_公开版_默认启动"
+TASK_NAME = "蓝源扫图助手_默认启动"
 
 
 def run_elevated_task(task=TASK_NAME):

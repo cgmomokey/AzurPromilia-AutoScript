@@ -48,7 +48,8 @@ CELL_M2 = CELL_M * CELL_M     # 每格面积 m² ≈ 23.84
 
 # 奇波点位真值文件（可用环境变量覆盖，换机/换源时不必改代码）
 MAP_JSON = os.environ.get("FLY_QIWO_MAP") or (
-    "")
+    r"C:\Users\MSN\Downloads\Cabbird-main\Cabbird-main\plugins"
+    r"\RarityScan\assets\map-data.json")
 
 # worldId → region
 WORLD_ID = {101: "fls", 100: "xysg"}

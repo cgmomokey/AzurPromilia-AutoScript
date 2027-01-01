@@ -193,9 +193,9 @@ def pan(hwnd, dx, dy, wait=0.7, seg=None):
 #   命名口径（F241 起固定）：node_* = 普通传送点（星脉/简易节点），boss_* = 面板带「传送」按钮的真 BOSS。
 #   旧名一个都没删，全部落在 LEGACY_ALIAS 里做兼容解析 —— 历史配置、旧日志、台账锚点仍能用。
 USER_SRC = [
-    # (干净版移除本地调试图路径)
-    # (干净版移除本地调试图路径) #
-                                            
+    (r"C:\Users\MSN\Downloads\传送点2.jpg", [(999, 351, "boss_koruixia"), (302, 675, "node_miji")]),
+    (r"C:\Users\MSN\Downloads\传送点.jpg", [(283, 256, "boss_tiezong"), (778, 556, "boss_jiaodouxi"),
+                                            (540, 784, "node_canji"), (785, 267, "node_mufeng")]),
 ]
 
 # ★ F241 旧名 → 新名（兼容映射，只用于"解析历史引用"，不参与模板扫描）

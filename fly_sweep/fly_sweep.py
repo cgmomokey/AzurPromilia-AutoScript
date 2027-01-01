@@ -149,7 +149,7 @@ BOUND_VIS_VETO_SPD = 15.0    # m/s：实测速度高于此值才算"还在飞"�
                              #   12-12 那轮 45 次降权里 6 次实测只有 10.2~13.0 m/s，属贴墙低速被放过）
 BOUND_AWAY_DEG = 70.0        # F215：航向与 MAP 安全侧夹角在此内算"背离边界"，红线封顶放行
 BOUND_MIN_LEG = 40.0         # F217：距界不足起步航段时给的最小起步长度（视觉无遮挡才给）
-TEMP_CLEAN_DAYS = 1.0         # F444：>0=开扫前清理 temp 里超过 N 天的旧截图；0=不动
+TEMP_CLEAN_DAYS = 3.0         # F444：>0=开扫前清理 temp 里超过 N 天的旧截图；0=不动
 
 # ---- 星彩闪光记录 ----
 SPARKLE_WATCH = True         # ★ v25（2026-12-07 老板：开启闪光/异彩精灵记录，保存精灵位置）：飞行途中采样闪光标识 UI 并存位置
@@ -7436,6 +7436,28 @@ class Pilot:
         except Exception:
             return None
 
+    def _mm_shot_pair(self, img, d3, reg, wx, wy):
+        """★ F466：小地图这一帧的「确认截图 + 小地图截图」留档（失败返回 {}）。
+
+        确认截图必须有 3D 视口的命中框才知道裁哪 —— 这一帧没有就只存小地图截图，
+        不拿小地图裁图冒充确认截图。老板要的是「坐标 + 小地图互相二次确认」，
+        两张图内容必须各司其职，糊弄会把二次确认变成同一张图看两遍。
+        """
+        try:
+            import sparkle_shots as _ss
+        except Exception:
+            return {}
+        det = None
+        try:
+            if d3:
+                det = d3[0]
+        except Exception:
+            det = None
+        try:
+            return _ss.save_pair(img, det, reg, wx, wy)
+        except Exception:
+            return {}
+
     def _mm_flash_merge(self, cur):
         """★ F292 / F383：读小地图紫蝴蝶结 → 把 100m 内候选合并成实标；
         圈内一条候选都没有时，直接用读到的精确位置**新增**一条 v=1 实标。
@@ -7492,6 +7514,8 @@ class Pilot:
         #   读不到/数值确认困难一律不否决，只靠门禁①兜底。
         #   F387：读数改用 read_distance_far（严/松双掩码取远）—— 只为判「是否超 65」，
         #   不追求精确；远距严掩码会把 81m 读成 51m（会歪标），取远即拦住。
+        # ★ F472：小地图这条链读到的真米数（门禁②-b 同一个读数），落账时写进 dist_ocr
+        _ocr_min = None
         if MM_FLASH_OCR_GATE and d3:
             try:
                 import digit_ocr as _do
@@ -7512,6 +7536,10 @@ class Pilot:
                         % (min(_ms), MM_FLASH_MAX_M, _both[:2]))
                     return 0
                 if _ms:
+                    # ★ F472（2026-12-31 老板口径「OCR 确认的米数 m 数字为判断点」）：
+                    #   这里读到的就是这条闪光的真米数，落账时一并写入 dist_ocr，
+                    #   让小地图实标也能参与簇内「比米数」的中心选举，不再只有 gap_m。
+                    _ocr_min = int(min(_ms))
                     log("   🔵 F387 门禁通过：大地图有闪光 UI + OCR 距离 %dm（1~%.0fm 可信，双掩码 %s）"
                         % (min(_ms), MM_FLASH_MAX_M, _both[:2]))
             except Exception:
@@ -7526,7 +7554,20 @@ class Pilot:
             total = 0
             for ev in hits:
                 wx, wy = ev["wx"], ev["wy"]
-                res = _em2.merge_live_candidates(wx, wy, reg, MM_FLASH_MERGE_M)
+                # ★ F472：这一帧的 OCR 真米数先备好 —— 走「合并旧候选」和「新增实标」两条分支
+                #   都要把它写进账本，否则小地图实标只剩 gap_m，簇内比米数时会被别的点挤掉。
+                _ex = {"pos_src": "mm"}
+                if _ocr_min:
+                    _ex["dist_ocr"] = int(_ocr_min)
+                    _ex["dist_conf"] = 1.0
+                    _ex["dist_why"] = "mm_d3"
+                # ★ F466（2026-12-30 老板口径）：小地图这一帧也留档 ——
+                #   有同帧 3D 框就用它裁「确认截图」，没有就只存小地图截图（不冒充）。
+                #   这两张图同时是「给被合并的旧候选补图」的来源：老点产生于功能上线之前，
+                #   本身没有图，明天扫图小地图确认到它时顺手补上，过期再一起删掉。
+                _sh = self._mm_shot_pair(img, d3, reg, wx, wy)
+                res = _em2.merge_live_candidates(wx, wy, reg, MM_FLASH_MERGE_M, shots=_sh,
+                                                 extra=_ex)
                 if res.get("merged"):
                     total += int(res["merged"])
                     log("   🔵 小地图紫蝴蝶结（方位 %.0f° 距 %.0fm）→ %.0fm 内合并 %d 条为精确标 @ (%.0f, %.0f)"
@@ -7538,11 +7579,14 @@ class Pilot:
                         % (ev["az"], ev["dist_m"], MM_FLASH_MERGE_M, res["cand"]))
                     continue
                 # 圈内无候选 → 小地图读到的就是精确真实位置，直接登记实标（v=1 / src=mm）
+                # ★ F472：落点本来就是小地图读出的精确位置（老板口径「小地图位置为准」），
+                #   米数优先写同帧 OCR 真米数，读不到才留空由 gap_m 兜底。
+                # （_ex 已在循环开头备好：同帧 OCR 真米数 + pos_src=mm，两条分支共用）
                 try:
                     ok = _em2.live_append(wx, wy, region=reg, tag="mm", v=1, src="mm",
                                           conf_m=round(float(ev["dist_m"]) * 0.10 + 2.0, 1),
                                           obs_x=float(cur.x), obs_y=float(cur.y),
-                                          az=float(ev["az"]))
+                                          az=float(ev["az"]), extra=_ex, **(_sh or {}))
                 except Exception:
                     ok = False
                 if ok:

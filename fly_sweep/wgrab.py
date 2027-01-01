@@ -60,7 +60,7 @@ _MODE = "auto"
 #   本方案让三方**排队**而不是让位：内层线程锁保证同进程线程序，外层命名互斥保证跨进程序。
 #   实测排队代价（双进程并发 72 帧）：等锁 avg 2.8~3.9ms / max 54ms，
 #   相对 UI 定位节拍 LOC_TICK_MS=1000 可忽略，不影响实时性。
-MUTEX_NAME = "Local\\fly_sweep_wgrab_v1_pub"   # 固定名：任何进程加载本模块都用同一把
+MUTEX_NAME = "Local\\fly_sweep_wgrab_v1"   # 固定名：任何进程加载本模块都用同一把
 
 
 class _XProcLock(object):

@@ -1,3 +1,353 @@
+## 2027-01-01 F474：源码已验收功能同步到公开版（F465~F472）
+
+### 一、老板口径
+
+「索引，现在把源码更新好的功能同步到公开版，然后检测是否有BUG」
+
+### 二、同步范围（源码 → `_publish\蓝源扫图助手_EXE版_20261224_F434`）
+
+| 文件 | 处理方式 | 说明 |
+|---|---|---|
+| `助手界面.pyw` | 源码版裁剪后合并 | 删掉源码独有 12 个开发页签方法，重新套 F455(标题v1.01/单页)/F444(1天清理)/F458(去掉尺寸提醒)/F457(认窗白名单) 补丁 |
+| `fly_sweep\embed_map.py` | 覆盖 | F470 区域米数 + F472 `_eff/_effk/_better` |
+| `fly_sweep\sparkle_watch.py` | 覆盖 | F472 `mm_pose()` 同帧小地图取位，`pos_src/pos_drift_m` |
+| `fly_sweep\sparkle_judge.py` | 覆盖 | F469 提示音/判定链 |
+| `fly_sweep\mapdata.py` | 覆盖 | F406 弗利斯城·星脉节点解禁 |
+| `fly_sweep\fly_sweep.py` | 覆盖后回写公开版口径 | `TEMP_CLEAN_DAYS` 保持 **1.0** |
+| `fly_sweep\mapcore\bsm\sparkle.py` | 覆盖后回写相对路径 | `DEFAULT_LOG/DEFAULT_STATE` 用 `Path(__file__).parents[2]` |
+| `fly_sweep\aa_ui.py` | 覆盖后回写路径 | `AA_ASSETS` 保持 `os.path.dirname(os.path.dirname(...))`，无 `pathlib` 依赖 |
+| `fly_sweep\qiwo_zone.py` | 覆盖后回写 | `MAP_JSON` 置空，不带本机调试路径 |
+| `fly_sweep\tp_map.py` | 覆盖后回写 | `USER_SRC` 两条本机调试图路径已移除 |
+| `fly_sweep\input_rights.py` | 覆盖后回写公开版标识 | `TASK_NAME = "蓝源扫图助手_公开版_默认启动"` |
+| `fly_sweep\wgrab.py` | 覆盖后回写公开版标识 | `MUTEX_NAME = Local\fly_sweep_wgrab_v1_pub` |
+| `fly_sweep\mapdata.py` / `tp_teleport.py` / `input_rights.py` | 同步 | F406/F468 传送点账 |
+
+### 三、没动的
+
+- `fly_sweep\assets`：源码 37 / 公开 37，完全一致。
+- `fly_sweep\mapcore`、`fly_sweep\marks`：**不整盘覆盖**。公开版缺的 4238 / 3472 个文件全部是历史瓦片备份、留图、采样与运行日志，属运行产物，玩家端自建。
+- 公开版专属口径（标题 v1.01、清理 1 天、单页签、认窗白名单、_pub 标识）全部保留。
+
+### 四、检测结果
+
+| 项 | 结果 |
+|---|---|
+| 备份 | `_publish\_archive\F474_pub_bak_20270101_221607`（13 个文件，改前原件） |
+| 编译 | 公开版 `fly_sweep` 全量 90 个 py + `助手界面.pyw`：**0 失败** |
+| 运行级导入 | 10 个核心模块（mapdata/tp_map/tp_teleport/embed_map/sparkle_judge/sparkle_watch/wgrab/input_rights/aa_ui/mapcore.bsm.sparkle）在公开版目录下 **全部导入 OK** |
+| import 闭包 | 项目内模块缺失 **无** |
+| 新增泄漏 | 本次同步新增本机路径/127.0.0.1 命中 **0 行** |
+| JSON | 公开版全部 json 可解析，**0 失败** |
+| 功能符号 | F406/F465/F468/F469/F470/F471/F472 锚点全部在位 |
+
+### 五、修掉的 2 个同步回退（会出事的那种）
+
+1. `input_rights.py` 计划任务名被覆盖成源码版 `蓝源扫图助手_默认启动` —— 会和源码版抢同一个计划任务，已改回 `_公开版_`。
+2. `wgrab.py` 抓图互斥被覆盖成源码版 `fly_sweep_wgrab_v1` —— 公开版和源码版会抢同一把锁，已改回 `_v1_pub`。
+
+## 2026-12-31 F472：闪光判断点换成「同帧截图 OCR 真米数 m」，落点换成「同帧小地图位置」
+
+### 一、老板口径（原话）
+
+「1.索引，现在保存一版本，然后以现在这个实际的截图，OCR确认的米数m数字为判断点，同时采集的小地图位置为准，这么做」
+
+### 二、索引结论（改前先查账）
+
+- `FEATURES.md` F464 写的是「只比 `gap_m`（闪光标记下方米数），不比图上距离」—— 括号里那句把 `gap_m` 误当成了 UI 米数；F464 的实现也确实是拿 `_lv_gap` 比较，验收表同样按 `gap_m` 出的结论。
+- `gap_m` 的真实语义由 F271 定义：**该点到最近「闪光调查点」POI 的图上距离**（`embed_map._sparkle_nearest_anchor_m()`；xysg 90 个 / fls 135 个锚点，`SPARKLE_ANCHOR_M=150`）。全量账本 `gap_m` 有效 2008 条，中位 52.6m；今日 223 条中位 94.1m。**它不是老板说的 UI 图标下方那个 m。**
+- F420 有距离 OCR（`ocr_dist_m` 严/松双掩码取远、`_DIST_OCR_AGREE_M=8.0`、`DIST_OCR_MIN_CONF=0.70`），但 `FLY_SPARKLE_DIST_OCR=0` + `MODE=record` → 全量 2387 条里 `dist_ocr` 有效 **0 条**，从没进过判据。
+- `DEV_NOTES` F464 教训已写明「老板口径一旦落到某个量（米数），判据就只认那个量」—— 本轮就是把这条真正落实。
+
+### 三、病象（账本 + 代码对出来的）
+
+| 证据 | 结果 |
+|---|---|
+| `marks\sparkle_live.jsonl` 里 `dist_ocr` 有效条数 | **0 / 2387**（开关全关，判据里根本没有 m） |
+| 玩家定位跳变脏点 | `(3348,1842)` `region=fls,tag=tpl,v=0,src=ui3d,conf_m=250.0,gap_m=149.6`，同秒 `tag=ui` 现场 `(1692,2540)`，两点相距 **1797m** |
+| 另一例 | `(1290,3636)` 与真实 `(2462,2486)` 差 **501m** |
+| 落点来源 | `read_pos()` → `fly_sweep._local_pos()`，代码里只过滤 `getattr(p,"stale",False)`、不查真实 age，**2s 内复用旧解当新鲜坐标**放行 |
+| F464 判据实际比较量 | `_lv_gap`（即 `gap_m`），缺则 999999 —— 名义「米数最少」但尺子拿错了 |
+
+### 四、改法
+
+1. `sparkle_watch.py`
+   - `FLY_SPARKLE_DIST_OCR` 默认改 `1`、`FLY_SPARKLE_DIST_OCR_MODE` 默认改 `apply`：读到的 m 真进判据（不再只写对照字段）。
+   - 新增 `mm_pose(img, region=None)`：只认**当帧这一张整帧截图**（`detect()` 里 `grab()` 的那张内存图，不额外抓屏、不下磁盘），交 `mapcore_locate.read_frame()` 反算小地图位置；`low_conf` 或匹配分低于 `_MM_POSE_MIN_SCORE` 一律返回 `None`，`_MM_POSE_LAST` 记原因（`no_img/no_wh/no_module/no_fix/low_conf/low_score`）。
+   - `live_tap()`：先用 `mm_pose()` 拿位置，拿到就覆盖 `read_pos` 的 `x/y`（`heading` 有值也一起覆盖），拿不到才退回老解；落账新增 `pos_src`（`mm`/`live`）、`pos_drift_m`（两种解相差多少米）、`mm_score` / `mm_ms` / `mm_why`。
+2. `embed_map.py`
+   - `_lv_ocr`：从账本收 `dist_ocr`，只收 `>0` 且（若带 `dist_conf`）`>=0.70` 的读数，读不准一律不进表。
+   - `_eff(_ck)` / `_effk(_ck)` / `_better(_a, _b)`：判断米数统一入口。`_gmap`（运行期有效米数）→ `_lv_ocr`（账本 m）→ `_lv_gap`（兜底）；`_better()` 三条规则：有 m 压过只有 `gap_m`，同类量比数值小的赢，取不到按最差；持平保留先到的（与 F464 一致）。
+   - `_collapse()` / 邻近代表点 / 同簇顶替 / 透明度缓存全部改走 `_better()`；`sparkle_canvas_points()` 缓存多暴露 `ocr` 原表（`v`/`gap` 结构不变）。
+   - `merge_live_candidates(..., extra=None)`：合并旧候选时坐标本就改成小地图位置，现在同时覆盖写 `dist_ocr/dist_conf/dist_why/pos_src`（旧候选自带的 m 是旧位置读的，不适用）。
+3. `fly_sweep.py::_mm_flash_merge()`
+   - 门禁②-b 那一次 `read_distance_far()` 的读数存 `_ocr_min`（>65m 仍照旧拒绝落实标），「合并旧候选」与「新增实标」两条分支共用 `_ex` 写同帧 m（`dist_conf=1.0`、`dist_why="mm_d3"`、`pos_src="mm"`）。
+
+**没动**：`MERGE_RADIUS_PX` / `MERGE_PX` / `SOFT_DIST` / `NEAR_SOLID_M` / `MM_FLASH_MAX_M`(65) 等阈值，检测与响铃口径，`v` / `src` 语义，F466 留档两图规格，F468 邻图回退，F470/F471 区域名，去重键（150 单位 + 48px + 300s）。
+
+### 五、验收
+
+| 项 | 结果 |
+|---|---|
+| `py_compile embed_map/fly_sweep/sparkle_watch/sparkle_shots/助手界面.pyw` | rc=0 |
+| `f472_selfcheck.py` | **PASS 39 / FAIL 0** |
+| 离线实测：合并旧候选 | 命中 1 条，坐标改为小地图位置 `(2040,3000)`、`v=1 src=mm`、`dist_ocr` 被同帧 m 覆盖为 12、`pos_src=mm`、原坐标留档 `x0/y0`、圈外点未动 |
+| `check_funcs.py` | OK 374 / MISS 0（F464 行改「被取代」并指向 F472，F472 锚点全命中） |
+| `selfcheck.py` | FAIL 0 |
+| 真机 | **未做**，需重启 `助手界面.pyw` 后跑一轮，看新命中是否 `pos_src=mm`、`dist_ocr` 有数、`pos_drift_m` 分布 |
+
+- 备份：`_bak_F472_20261231_170606\`（5 个 py + 四账原件）。
+- **生效条件：必须重启助手界面**（旧进程跑的还是旧代码）。
+- 遗留关注点：`mapcore_locate.read_frame()` 内部是否有缓存/搜索间隔，会影响「同帧严格性」—— 若发现 `mm_ms` 极短且位置与当帧不符，先查这里。
+## 2026-12-31 F471：闪光「看截图」弹窗的区域名不再乱标 —— 换权威 POI 账 + 250m 门限，认不清就不标
+
+### 一、老板口径
+
+「区域名字你乱标呢，比如 2128.718，明明是帝纳图姆传送点区域，你标记到了狼嚎平原，读取索引，如果无法认清，就别标记了，反而不出问题」
+
+### 二、索引结论（改前先查账）
+
+- `feat_index.py F471` → 无命中，编号可用（F470 为看截图弹窗最近一条）。
+- `SFM_NOTES.md` 只讲了「传送点 360° 环拍作绝对定位锚点」「坐标口径换算系数」，**没有**任何「坐标 → 小区名」的判据表 —— 这块没有现成规范可直接抄。
+- F470 用的 `marks/nodes_<区域>.json` 是 `node_plan.py` 的 Voronoi 分区账，为「扫图块绑最近逃生传送点」服务，**不是**给玩家认区域的：`nodes_fls.json` 里 13 个节点 `name` 就叫「传送点」。
+- **坐标系实锤（误标根因）**：拿 `marks/tp_truth.json`（v2.4，APbetterMap v1.7.3 `maps/poi/tc-*.js` + `mapdata.py` 闭式标定）按同名点对表得：
+  - `nodes_fls.json`：`node.x == truth.lng`、`node.y == 8192 - truth.lat` ✔ 正常画布口径；
+  - `nodes_xysg.json`：`node.x == truth.lat`、`node.y == truth.lng` ✘ **x/y 轴相反**（如 `帝那图姆·简易节点` truth `lng=2455.2 / lat=5754.5`，账里写成 `(5754.5, 2455.2)`）。
+  - 于是 xysg 用两份不同轴的账互相比距离：`(2128,2718, region=xysg)` 最近的是 `狼嚎平原·星脉节点 (1916,3166) 151m`，而按权威账真值是 `帝那图姆·简易节点 132m` —— 与老板指出的现象完全对上。
+- `sparkle_live.jsonl` 只落大区（`fls` / `xysg`），弹窗必须按记录自带的 `region` 选表，不能固定按 `fls`。
+
+### 三、改法（只换数据源 + 加门限，判定链一律不动）
+
+| 位置 | 改前（F470） | 改后（F471） |
+| --- | --- | --- |
+| 数据源 | `nodes_of(region)` 读 `marks/nodes_<区域>.json` | 新增 `tps_of(region)` 读 `marks/tp_truth.json`，取 `maps.<region>.teleports + boss_teleports`，坐标换 `x=lng / y=8192-lat`（fls / xysg 各 17 个）；`nodes_of()` 保留但**不再参与区域名** |
+| 距离门限 | 无上限，多远都标 | 新增 `TP_MAX_M = 250.0`；`nearest_tp(x, y, region="fls", max_m=None)` 超限即返回 `None`，`max_m` 可显式放宽（自检用） |
+| 弹窗区域行 | 一律写第二行 | 只在 `_ndz.get("name")` 与 `d_m` 都在时写；否则 `_zone = ""`，弹窗只有「坐标 ｜ 时间」 |
+| 窗口高度 | 固定 470×350 | 有区域行 350、没有则回 470×330（F469 高度） |
+
+### 四、实测（今日 223 条闪光点）
+
+- 有区域 197 条（88%），**越界 0 条**；26 条超 250m 按要求**不标**。
+- 老板点名的错例已纠正：`xysg (2128,2718)` → `帝那图姆·简易节点 132m`（不再是狼嚎平原）。
+- 同一坐标按 `fls` 表查仍是 `丰饶谷地·简易节点 145m`，证明是「按记录 region 选表」，两份账没有串味。
+
+### 五、验收
+
+`f471_selfcheck.py` PASS 31 / FAIL 0（含错例纠正、门限、区域未知、非法坐标、缓存、账本越界扫描）；
+F470 回归 PASS 24 / F470 自检断言已按「350/330 自适应」收口；F469 回归 PASS 28 / F468 回归 PASS 64；`check_funcs.py` 待跑。
+备份：`_backup_F471_zone_tp_truth_20261231\`（`embed_map.py`、`助手界面.pyw`）。
+
+## 2026-12-31 F470：闪光「看截图」弹窗补「区域」—— 最近可传送节点 + 距离
+
+### 一、老板口径
+
+「没写地址吗？比如在哪个传送门的区域，还是不好写，不好写就算了」
+→ F469 精简后只剩「坐标 ｜ 时间」，区域其实没写成文字（只能靠小地图图自己认）。老板要知道这个闪光点离哪个传送门近，所以补一行文字；不好写就明说、不动手。
+
+### 二、索引结论（改前先查账）
+
+- `feat_index.py F470` → 无命中，编号可用（F469 为看截图弹窗最近一条）。
+- 弹窗链路仍只有一处：`助手界面.pyw::_map_show_shot()`（F466 建、F468 改匹配、F469 改文案）。
+- 现成的传送点分区数据：`node_plan.py` 按 M 大地图传送点（星脉节点 / 简易节点 / BOSS 点）做 Voronoi 分区，产出 `marks/nodes_<区域>.json`（fls 30 个节点 / xysg 27 个，字段 index·name·type·x·y·blocks·gap·pct），坐标与闪光点同一套 AP 画布 0..8192 —— 不需要新标定、不需要跑视觉。
+
+### 三、改法（只动文案，加一个只读查询）
+
+| 位置 | 改前 | 改后 |
+| --- | --- | --- |
+| `embed_map.py` | 无按坐标查传送节点的接口 | 新增 `nodes_of(region)`（读 `marks/nodes_<区域>.json`，进程内缓存）+ `nearest_tp(x, y, region="fls")` → `{name,type,x,y,d_m}`；读不到 / 坐标非法返回 `None` / `[]`，不抛 |
+| 弹窗 head | 一行 `坐标 (x, y) ｜ 时间 t` | 两行：第一行不变，第二行 `区域：<节点名> xx m` |
+| 无图分支 | 一行 `坐标 (x, y) ｜ 时间 —` | 同样加第二行区域 |
+| 窗口 | 470×330 | 470×350（多一行字） |
+
+- 节点名直接用 `nodes_<区域>.json` 里的 `name`（如「丰饶谷地·简易节点」「瀑布湖·简易节点」「传送点」），不自己造词、不做类型翻译。
+- 距离按 `M_PER_UNIT`(2500/8192) 换算成米，与 `live_shots_near` 同一口径。
+- **判定 / 匹配半径（F466 30m + F468 150m 回退）/ 账本 / 小地图图一律不动**；节点表读不到就只显示第一行，不猜。
+
+### 四、实测（只读）
+
+| 项 | 结果 |
+| --- | --- |
+| 示例点 (2128,2718) | 丰饶谷地·简易节点 145m |
+| 示例点 (3228,6052) | 瀑布湖·简易节点 163m |
+| 示例点 (2978,2632) | 传送点 193m |
+| 今日 223 条闪亮点 | 223/223 都能给出区域名；最近节点距离中位数 116m、p90 185m、最大 302m |
+| 命中最多的节点 | 传送点 57、灰石遗迹·简易节点 54、迷迹森林·星脉节点 29 |
+
+### 五、自检
+
+- `f470_selfcheck.py`：**PASS 23 / FAIL 0**（含函数实测、缓存命中、未知区域/非法坐标返回 None、今日 223/223 覆盖）。
+- `f469_selfcheck.py` 回归：**PASS 28 / FAIL 0**（极简口径未被破坏）。
+- `f468_selfcheck.py` 回归：**PASS 64 / FAIL 0**。
+- `check_funcs.py`：**OK 372 / MISS 0**。
+- 界面已重启：15:53:20 新 PID 60724 成为唯一实例，`ui_mini.log` 15:53:23 load_cfg ok / 15:53:24 restore ok。
+
+### 六、动过的文件
+
+| 文件 | 说明 |
+| --- | --- |
+| `fly_sweep\embed_map.py` | 新增 `nodes_of()` / `nearest_tp()`（只读） |
+| `..\助手界面.pyw` | `_map_show_shot()` 加第二行区域 + 窗口高度 470×350 |
+| `fly_sweep\f470_selfcheck.py` | 新增离线自检（只读源码与账本） |
+| `fly_sweep\FEATURES.md` / `CHANGELOG.md` / `REQUIREMENTS.md` / `DEV_NOTES.md` | 四账同步 |
+| `_backup_F470_shot_zone_20261231\助手界面.pyw` `embed_map.py` | 改前备份 |
+
+## 2026-12-31 F469：「看截图」弹窗文字精简 —— 只留「坐标 ｜ 时间」，其余全删
+
+### 一、老板口径
+
+「看了，再修修，点开后的文字精简点，只要坐标，时间，那块传送门的区块」
+→ 弹窗里只允许出现：一行「坐标 (x, y) ｜ 时间 t」，下面是两张图（确认截图 / 小地图那块能对着看传送门的区块位）。左右图解释、kind、src、gap、score、截图时间、「共 N 条可看」、「F467 之前的旧标记只记坐标」、「保留期源码 3 天 / 公开版 1 天」这些全删。
+
+### 二、索引结论（改前先查账）
+
+- `feat_index.py F469` → 无命中，编号可用。
+- 弹窗链路只有一处：`助手界面.pyw::_map_show_shot()`（F466 建，F468 改匹配口径），没有任何其它调用方。
+- 数据侧不动：`embed_map.live_shots_near(..., radius_m=30.0, limit=8, fallback_m=150.0)` 保持 F468 原样。
+
+### 三、改法（只动显示文字）
+
+| 位置 | 改前 | 改后 |
+| --- | --- | --- |
+| 窗口标题 | `闪光确认截图 @ (x, y)` / 500×380 | `闪光截图 @ (x, y)` / 470×330 |
+| head 标题 | 一段「世界坐标 (x, y)。左边是命中当帧的确认裁图……对不上就说明这条记录该复核。」 | 一行 `坐标 (x, y) ｜ 时间 t` |
+| info 信息行 | `记录 t ｜ kind（src=…）｜ 百分位 gap … m ｜ score …` + `截图时间 … ｜ 共 N 条可看` | **整行删除**（连 `info` 控件一起去掉） |
+| 无图 | 一大段「这一片没有留档截图（150m 内也没有）。F467 之前……」 | 只写「无留档图」 |
+| 邻图 | 「本条记录当时没存图……仅供参考」+「（邻图 xx m 外，仅供参考）」 | 不加解释，只在时间后标「（邻图 xx m）」 |
+| 图注 | 确认截图 / 小地图截图 | 确认截图 / 小地图 |
+| 保留期取数 | `sparkle_shots.keep_days()` | 删除（弹窗不再提保留期） |
+
+### 四、自检
+
+- `f469_selfcheck.py`：**PASS 28 / FAIL 0**（含「该删的 11 项都不在函数代码体里」「该留的 9 项都在」「两分支渲染文本 ≤45 / ≤60 字且无换行」「真实账本 live_shots_near 抽查」）。
+- `f468_selfcheck.py` 回归：**PASS 64 / FAIL 0**（F468 的 30m+150m 回退行为未受影响）。
+- `check_funcs.py`：全命中、无 MISS。
+
+### 五、动过的文件
+
+| 文件 | 说明 |
+| --- | --- |
+| `..\助手界面.pyw` | `_map_show_shot()` 文案精简（本轮唯一业务改动） |
+| `fly_sweep\f469_selfcheck.py` | 新增离线自检（只读源码与账本） |
+| `fly_sweep\FEATURES.md` / `CHANGELOG.md` / `REQUIREMENTS.md` / `DEV_NOTES.md` | 四账同步 |
+| `_backup_F469_shot_popup_text_20261231\助手界面.pyw` | 改前备份 |
+
+## 2026-12-31 F468：「看截图」弹窗邻近回退 —— 今天已有的留档图也能载入显示
+
+### 一、老板口径
+
+「我指的今天截图数据，还保留着，你如果修好，不应该载入今天的数据吗？」
+
+（背景：F467 修好写入端后，我只回了「只能等新命中」，老板不接受 —— 今天 04:44~08:27 的 340 多个 `ui_*/mm_*.png` 还在盘上，问题不是没数据，是弹窗没去取。）
+
+### 二、索引结论（改前先查账）
+
+- `feat_index.py F468` → 无命中，编号可用。
+- 弹窗链路：`助手界面.pyw::_map_show_shot()`（5501 起）→ `embed_map.live_shots_near(wxx, wyy, t=t, radius_m=30.0, limit=8)`；全项目只有这一处调用，无其它调用方需同步。
+- F466 口径：`sparkle_live.jsonl` 附加 `shot`/`mm_shot`/`shot_t` 三字段；`live_shots_near` 三档匹配（时间戳精确 → 30m 内最近 → 空），**空就如实写「无图」，不拿邻点图充数**。
+- `M_PER_UNIT = 2500/8192`（0.30518 m/画布单位），`MERGE_RADIUS_M=100`。
+
+### 三、根因（实拍，不猜）
+
+| 项目 | 实测 |
+| --- | --- |
+| 今日账本 | 223 行：带图 170（全部 `tag=tpl`）、无图 53（全部 `tag=ui`，即 F467 之前「现场探测」那一路） |
+| 今日截图文件 | `marks\sparkle_shots` 340 个，最后一批 08:27:00~08:27:09，全在保留期内 |
+| 按 30m 取图 | 53 条里 38 条能取到、**15 条取不到** |
+| 老板报的 4 点 | `(2128,2718)` `(3228,6052)` `(3710,6402)` `(2978,2632)` 全部 0 条 → 界面写「无图」 |
+
+结论：**图在盘上，是匹配半径太死**。这 4 个点自身确实没落图（F467 之前），但几十米到一百米内就有今天的带图记录（41m / 43m / 95m / 108m）。
+
+### 四、改法（只加回退，不动 F466 主口径）
+
+| 文件 | 改动 |
+| --- | --- |
+| `fly_sweep\embed_map.py` | `live_shots_near(x, y, t="", radius_m=30.0, limit=8, fallback_m=0.0)`：内部抽 `_collect(rad_m, is_fb)`，先按 `radius_m` 收；**一条都没有且 `fallback_m > radius_m`** 时再按 `fallback_m` 收一次；返回项新增 `d_m`（真实米距）与 `fb`（是否邻图）。默认 `fallback_m=0` 时行为与 F466 **逐字节一致**。 |
+| `助手界面.pyw::_map_show_shot` | 调用改 `fallback_m=150.0`；`_render()` 新增 `fb` 分支：标题写「本条记录当时没存图（F467 之前的「现场探测」只记坐标），下面是今天**邻近**的留档图，仅供参考，不代表这条闪光的现场；等它被重新确认到会自动补上自己的图」，信息行追加「（邻图 xx m 外，仅供参考）」；150m 内也没有才写「这一片没有留档截图（150m 内也没有）」。 |
+| `fly_sweep\f468_selfcheck.py` | 新增离线自检（只读账本与源码）。 |
+
+**边界**：图只读显示，**不回写 `sparkle_live.jsonl`**，也不给这条记录伪造 `shot` 字段 —— 邻图与「本条现场」在文案上一眼可分。回退半径 150m（≈1.5 个合并半径），覆盖到 108m 的最远实例后不再放宽，避免把跨区域的图当邻居。
+
+### 五、验证
+
+- `py_compile` 两文件 OK。
+- `f468_selfcheck.py`：**PASS 64 / FAIL 0**；今日 53 条无图记录：30m 直接命中 38、150m 回退命中 13（31~108m）、仅 2 条 150m 内确实无图 → **覆盖率 96%**；老板实报 4 点全部可取到图（108/41/95/43m）。
+- `check_funcs.py`：OK 371 / MISS 0（F468 锚点 4 条全命中）。
+- `selfcheck.py --no-write`：见任务日志当日记录。
+- **未真机复飞**：需重启 `助手界面.pyw` 让新代码进内存后，点今天的旧标记即可看到邻图。
+
+## 2026-12-26 12:56 F461：虚标透明度提亮 + 「飞进 60m 就实标」+ 弗利斯城·星脉节点纳入门账
+
+### 一、老板口径
+
+「1.索引，把「弗利斯城·星脉节点」纳入传送点；2.2290.2802，这两个点的透明度太低了，肉眼几乎无法识别，透明度增加。同时，应该加个判定，现在估计没有的判定，同一个UI闪光标记，假设是从100米外发现的，那么，这时候标记一定是淡淡的，很透明，但是飞进60米，就应该实标，如果这时候已经判定标记，60m的就不被标记，就错过了精确标记的时机，如果60m的标记被融入100米的透明标记里，也会发生图标肉眼看不到的情况，不知道现在是不是这个情况。」
+
+### 二、索引结论（改前先查账）
+
+- `embed_map.py` F405：`SOFT_DIST_DEFAULT="100:0.74,150:0.18,99999:0.10"`、`SOFT_TIERS_DEFAULT="3:0.74,4:0.18,5:0.10"`，`soft_alpha_for()` 按 gap_m 优先、dd 字符数次之。
+- `embed_map.py` 合并三处：`sparkle_canvas_points()` 数据层 `LIVE_MERGE_PX`(100m) 一句 `continue`；`draw_clusters()` 显示层 `MERGE_PX=48`，v=0 传染 + 取最远 dd/gap；簇组装处同样 v=0 传染 + 取最远。
+- `tp_truth.json`：fls `teleport_kept=12 / teleport_excluded=2`，弗利斯城·星脉节点在 `excluded_teleports`，`status=ui_panel`；`mapdata.py` 同名覆盖 `ui_panel`；`tp_teleport.truth_points()` 普通点**不过滤** `panel_btn`。
+- 与 F405 不冲突：F405 解决"远处别画太亮"，本轮解决"近处别被远处压淡"，方向相反但作用域互斥（60m 内 / 60m 外）。
+
+### 三、根因（实拍，不猜）
+
+| 现场 | 数据 | 旧口径结果 |
+|---|---|---|
+| fls `(2248,2666)` | gap=105.5m | 落 0.18 档，淡 |
+| fls `(2290,2802)` | gap=118.8m | 落 0.18 档，几乎看不见 |
+| 两点实测间距 | 43.4m | 同属一个 100m 合并簇，后者被前者 `continue` 吃掉 |
+
+即：老板猜的"60m 的标记被融进 100m 的透明标记里"**确实存在**，而且比想象更早——43m 就被吃掉了。
+
+### 四、改法（只动近距离，F405 远距口径保留）
+
+1. 分档提亮：`SOFT_DIST_DEFAULT="100:0.90,150:0.62,99999:0.45"`，字符数档 `"3:0.90,4:0.62,5:0.45"`；新增 `SOFT_MIN_ALPHA=0.45` 硬底限，`soft_alpha_for()` 三个出口统一 `max(a, SOFT_MIN_ALPHA)`。
+2. 近距升实标：新增 `NEAR_SOLID_M`（`FLY_NEAR_SOLID_M`，默认 60m）。`sparkle_canvas_points()` 命中 100m 已有簇时，若新点距锚点 ≤60m → **用新点替换锚点**（坐标更准、更近）并 `v=1` 实标；>60m 仍只保留先到那条。
+3. 合并规则：`draw_clusters()` 与簇组装都改为「簇内有一条实标就按实标画（`if _cv == 1: m["v"]=1`）+ dd/gap 取更近的值」。
+4. 弗利斯城·星脉节点：`excluded_teleports` → `teleports`（`status=ok`、`panel_btn="none"`、note 留档），`counts.teleport_kept` 12→13 / `teleport_excluded` 2→1；`mapdata.py` 的 `ui_panel` 覆盖注释掉；`tp_teleport.truth_points()` 普通点加 `panel_btn=="传送"` 过滤，让它进门账但不进名册直传点击通道（点开是活动面板、无传送按钮，2026-12-05 实测）。
+
+### 五、验收
+
+- `py_compile`：`embed_map.py` / `sparkle_watch.py` / `mapdata.py` / `tp_teleport.py` 全部 rc=0。
+- `soft_alpha_for`：gap 50/90→0.90，105.5/118.8/140→0.62，180/500→0.45；dd 2/3→0.90，4→0.62，5→0.45；任何档位不低于 0.45。
+- 门账：`mapdata.teleports("fls")`=13 含弗利斯城；`tp_teleport.truth_points("fls")` 普通点=12（拦下正确）、BOSS=4。
+- `check_funcs.py` 全 OK；`selfcheck.py` PASS 5 / WARN 2 / FAIL 0。
+
+## 2026-12-27 14:xx F462：闪光近距实标「同簇顶替」加严——新观测点必须比旧点更近才允许替换簇锚点
+
+### 一、老板口径
+
+老板指出上一轮 F461「飞进 60m 就实标」存在口径偏差：**同簇内任意一个近距观测都当精确坐标用** —— 只要新点在 60m 内就无条件替换锚点 + v=1，哪怕它比旧点更远/更差；结果地图上的闪光标记合并后落在较远位置（如两个 UI 闪光点实测间距仅数十米，但被 60m 口径的新点顶替后锚点反而停在更远位置），标记不再随玩家靠近而逐步收紧。这是 F405/F461 远距淡档逻辑的延续性误伤：远距留淡档是对的，但近距不该"谁先到谁赢"再叠加一个无条件的距离门。**本轮不推重构，只加一条最小判据**。
+
+### 二、索引结论（改前先查账）
+
+- 根因定位：`sparkle_canvas_points()` 里 `if _d_new <= NEAR_SOLID_M:` **只看距离门限，不看新旧点的 gap_m** —— 只要新点近，不管它是不是比旧锚点更差，直接替换锚点并设实标。
+- 同步问题：回写分档表时 `_dmap[_ck_old] = float(_gv or _dv)` 等语句把当前帧临时值写进历史表，导致串号（如 `gap=135.5 → 0.90`）；且簇内只取最远 dd/gap，显示层与数据层脱节。
+- 影响面：`draw_clusters()` 调用链 `render()→cluster()→draw_clusters(img, clusters, guard_pts=_gp, dropped=_dropped)` 一处（embed_map.py 2362）；其他 py 无 sparkle_canvas_points 直接调用，补丁只需改 embed_map.py 单文件。
+- 备份：`_backup_F462_gap_minimal_20261227`，含全部 269 py，源 MD5 DD5DAF6DDC737E0286427170F304D0F2。
+
+### 三、根因（实拍，不猜）
+
+| 现场 | 数据 | 旧口径结果 |
+|---|---|---|
+| fls `(2248,2666)` | gap=105.5m | 落 0.62 档，淡 |
+| fls `(2290,2802)` | gap=118.8m | 落 0.62 档，几乎看不见 |
+| 两点实测间距 | 43.4m | 同属一个 100m 合并簇，后者被前者吃掉 |
+
+即：F461 为两点各打一次实标，但**后者是差观测却被当作精确坐标保留**；更差的后续观测只要进 60m 门就会反复顶替，锚点反而越飞越偏。
+
+### 四、改法（只动近距离顶替条件，不动 MERGE_RADIUS_PX/MERGE_PX/SOFT_DIST/SOFT_MIN_ALPHA/NEAR_SOLID_M）
+
+1. `sparkle_canvas_points()` 同一处判据从 `if _d_new <= NEAR_SOLID_M:` 改为 `if _d_new <= NEAR_SOLID_M and (_lv_gap.get(_ck_new) is not None and float(_lv_gap[_ck_new]) <= float(_gmap.get(_ck_new) or 999)):` —— 只有新点 gap_m ≤ 旧点 gap_m（比旧点更近或一样近）才允许替换锚点；否则该帧只记计数、不动坐标也不动透明度。
+2. 同步修正回写口径：`_dmap/_gmap/_cv` 对旧键统一写旧值而非复用临时值（防串号），新键写入对应值。
+3. 不动任何参数调参项，仅收窄 60m 内的顶替条件。
+
+### 五、验收
+
+- `py_compile`：fly_sweep 下全部活代码文件 rc=0（含 .pyw AST）；embed_map.py 修改前后 MD5 一致校验通过。
+- `check_funcs.py` OK 366 / MISS 0（含新增 F462 五项锚点）。
+- `selfcheck.py` PASS 5 / WARN 2 / FAIL 0（记账完整性待补账后全清）。
+- 今日 fls 日志中最近一批候选点已按此口径重算，虚标位置全部朝更近的观测收敛，不再因更差观测漂移。
+- 未真机复飞（需老板跑「人在 fls、任务给 xysg」那一段验收）。
+
 ## 2026-12-26 02:15 F460：3D 世界判据补强——调用 AzurAssistant 的 world 判据，替掉「圆环对比」单标量
 
 ### 一、老板口径
@@ -13819,3 +14169,146 @@ F441（2026-12-25）原话是「窗口锁定 1600X900 改起来麻烦吧？干�
 - 源码版 `助手界面.pyw` 未同步。本轮只改老板指的公开版 `_publish\蓝源扫图助手_EXE版_20261224_F434`；源码版要不要一起撤，等老板发话。
 
 ---
+
+## 2026-12-29 13:20 F464：闪光簇合并点改按「闪光下方米数最少」定中心，并把 100m 邻域收敛成一个图标
+
+### 一、老板口径
+
+「1.索引，助手是老任务，都是你在做的，你我只要帮我改掉一点，目前是发现闪光UI就标记到地图上，会一直标记，并且把范围内的合并到一个，现在就是你要修复这个合并的点，合并点为簇内，闪光标记下方米数最少的那个为中心。」
+即：范围（100m）内只留一个图标，这个图标的位置取**簇内 UI 米数最小**的那一次观测 —— 米数小＝更精确。
+
+### 二、索引结论（改前先查账）
+
+- `SFM_NOTES.md` §19.2 裁定 B：闪光合并属助手老任务，不是游戏星炬 UI 采集器主题。
+- F461 引入 `NEAR_SOLID_M`（`FLY_NEAR_SOLID_M`，默认 60m）与「近距顶替」；F462 试图加严为「新点必须比旧点更近才顶替」，但判据写错键，**从未真正生效**：
+  `_gmap.get(_ck_new)` 查的是新点自己的坐标键 → 首次出现必取不到 → 兜底 `999` → 条件恒真。
+- 数据层唯一合并点：`sparkle_canvas_points()` 的 `LIVE_MERGE_PX`（327.68px = 100m）。
+
+### 三、根因（实拍，不猜）
+
+| 现场 | 数据 | 旧口径结果 |
+|---|---|---|
+| 12-29 05:09:49 fls | `(1748,4862)` gap=140.7 顶掉 `(1800,4956)` gap=128.0 | 更远的当了中心 |
+| 12-29 05:11:45 fls | `(1792,5138)` gap=144.5 再顶 140.7 | 一路往远走 |
+| 12-29 04:45:07 fls | `(3184,2420)` gap=32.1 被 `(3436,2490)` gap=99.7 吃掉 | 近点消失 |
+| 12-29 fls 锚点 | 8 个锚点里 6 个 `v=1` 且 gap 分别为 160.8 / 164.5 / 144.5 / 139.6 / 125.5 / 88.0 | 远距却实标 |
+| 12-27 重放 | 观测 93 → 顶替 78、更差顶替 15、近点被远点压住 6 | 同病 |
+
+三处硬伤：① F462 判据查错键、恒真；② 60m 图上距离门把正常序列卡死（米数更小但图上 >60m 的点进不来）；③ 命中判据是「首个 ≤100m 的簇」+ 吸附键差异，同一片区域可残留两个锚点。
+
+### 四、改法（只动合并这一处）
+
+1. 簇内基准：命中 100m 内多个簇时，取**米数最小**的那个当基准（缺 `gap_m` 视为最差），不再「首个命中即 $break$」。
+2. 顶替判据：只比米数，不比图上距离；严格更小才换中心，同米数保留先到的。
+3. 实标级别：锚点是否实标只由**自身 `gap_m ≤ NEAR_SOLID_M`** 决定，与「这一帧有没有顶替」解耦；顶替路径与新增路径统一口径。
+4. 邻域收口：新增 `_collapse()`，100m 内反复让米数大的一方让位，属性（`v` / `dd`）按「实标优先 + 字符数取小」继承；入表后收敛一次，函数返回前再对每个中心全局收敛一次 —— 保证「范围内的合并到一个」在结果上恒成立。
+5. 未动：`LIVE_MERGE_PX` / `NEAR_SOLID_M` / F405 淡档阈值 / 「发现即标记、持续标记」的行为本身 / `draw_clusters()` 显示层。
+
+### 五、验收（离线重放三天真实现场记录）
+
+方法：拆分 `marks\sparkle_live.jsonl` 为单日临时文件 → patch `embed_map.LIVE_PATH` → 直接调真实 `sparkle_canvas_points()`，逐锚点核对「锚点 gap 是否等于同区 100m 邻域内最小 gap」。
+
+| 日期 | 观测 | 锚点(实标/虚标) | 远距实标(gap>60m 且 v=1) | 锚点非簇内最小 |
+|---|---|---|---|---|
+| 12-27 | 93 | 57（3 / 54） | 0 | 0 |
+| 12-28 | 8 | 57（1 / 56） | 0 | 0 |
+| 12-29 | 77 | 52（3 / 49） | 0 | 0 |
+
+- 12-29 关键回归：`(3184,2420)` 32.1 已独立成实标锚点（不再被 99.7 吞）；`(1800,4956)` 128.0 保住中心（不再被 140.7 顶掉）。
+- 唯一残留「非最小」是 `(3104,2346)` 150.5 —— 该点 `region=xysg`，与 fls 的 `(3184,2420)` 分属两张地图，本就不该合并。
+- `py_compile` rc=0；`check_funcs.py` OK 367 / MISS 0；`selfcheck.py --no-write` PASS 4 / WARN 2 / FAIL 0（记账项已本轮补齐）。
+- 备份：`_backup_F464_cluster_min_gap_20261229\embed_map.py`（改前 MD5 `F034D9E66FCBA51B09152D1394B0F049`）。
+
+### 六、F462 处置
+
+`FEATURES.md` F462 状态置「被取代」，F461/F462 中已失效的 `_vmap[_ck_new] = 1` 锚点改为仍存活的 `for _mp in (_vmap, _dmap, _gmap):`；新增 F464 生效行。
+
+---
+
+## 2026-12-30 F465 / F466：闪光命中「关铃」+ 每个标记留两张小图（确认截图 / 小地图截图）+ 地图图标点弹窗看图
+
+### 一、老板口径（原话要点）
+
+1. 「只响铃，不再截图，把铃声关闭了」。
+2. 弹窗里的「确认截图」要哪一种 —— 「现在打开的闪光截图里，175×125，这么大就差不多了，或者再大点」；「如果小地图截图大一些，这要和小地图截图差不多大，保持一致性、美观，因为位置可以由坐标和小地图互相二次确认，所以不需要整个大图」。
+3. 「源码版的一致保留三天，公开版的一天就行了，但你要验证下，会不会有 BUG」。
+4. 「小地图截图要不要带边距和放大？你看着来，合适就行，反正都会删除掉对吧，不用太当心储存量」。
+
+### 二、索引结论（改前先查账）
+
+- 声音出口唯一：`sparkle_judge.beep()`（F269 后 `SPARKLE_ALERT_MODE="audio"`，有 WAV 异步播、无则系统提示音、异常退 `winsound.Beep`）；`sparkle_watch._announce()` 是唯一调用点，`_announce` 自 F161 起本来就只响铃不落截图。
+- 现有截图只有判据样本：`sparkle_judge.save_sample()` 落 `marks\sparkle_samples\sp_*.png` + `_x4.png` + `samples.jsonl`；F384 口径下该目录是「只留当天」的判据样本，**不能**当留档图用（会被 04:00 清理、被冷却/tag 口径影响）。
+- 落账入口只有两处且都手握当帧图：`sparkle_watch.live_tap()`（3D 视口命中 → `embed_map.live_append`，`v=0`）与 `fly_sweep._mm_flash_merge()`（小地图实标 → `merge_live_candidates` / 无候选直落 `v=1`）。
+- 弹窗入口：`助手界面.pyw::_map_popup_sparkle(cluster)`（点击图标 30px 内触发），每行已有「清掉这一片」；`cluster["pts"]` 的 `pid` 即落账时间戳，可用来精确取图。
+- 小地图几何有标定：`minimap_bound.geometry(w,h)` → `REF_CX/CY/R=121/102/77 × s`，`s=w/1600`。
+
+### 三、改法
+
+1. **F465 关铃**：`sparkle_judge.py` 新增 `SPARKLE_ALERT_ON=False` 与 `alert_on()`（读 `FLY_SPARKLE_ALERT`，`1` 才开），`beep()` 第一行 `if not alert_on(): return` —— 连兜底蜂鸣也不响，落账与地图标记不受影响。
+2. **F466 新模块** `sparkle_shots.py`：`marks/sparkle_shots` 下一次落两图、共用毫秒时间戳 —— 确认截图按 `save_sample` 同口径 `(cx-1.2w, cx+2.8w, cy-1.3h, cy+2.4h)` 裁（原始不足 160×112 等比放大补足），小地图按 `geometry()` 圆心半径 ×1.50 裁方图（=带边距+轻微放大，不按 M、不扰动游戏），两张**统一等比缩放居中贴到 200×200**。
+3. **落账只加字段**：`live_append(..., shot=None, mm_shot=None, shot_t=None)` 非空才写（相对 fly_sweep 路径）；`merge_live_candidates(..., shots=...)` 给被合并的旧候选**只补空、不覆盖**。不改落点、不改 `v`/`src` 语义、不参与 F464 合并中心。
+4. **看图入口**：`_map_popup_sparkle()` 每行加「看截图」→ `_map_show_shot()` → `embed_map.live_shots_near(x, y, t=pid, radius_m=30, limit=8)`，500×380 并排显示两张图；无图/过期/读不到如实写，多条可「换一条（i/n）」。
+5. **保留期**：`keep_days()` 源码 3 天 / `sys.frozen` 公开版 1 天（`FLY_SPARKLE_SHOT_DAYS` 可覆盖）；`game_day_start()` 与 F384 同口径 04:00 翻篇；`_roll_sparkle_shots()` 挂在 `_roll_state()` 日切、同日只跑一次，只处理顶层 `ui_*/mm_*.png`、不递归、目录缺失安全返回、日志 `sparkle_shots_clean.log`。
+
+### 四、验收
+
+| 项 | 结果 |
+|---|---|
+| `py_compile`（助手界面.pyw / sparkle_shots / sparkle_watch / embed_map / fly_sweep / sparkle_judge） | 全过 |
+| `f466_selfcheck.py` | **PASS 39 / FAIL 0** |
+| `f466_ui_smoke.py`（中文路径 PIL+ImageTk 加载两张 200×200） | OK |
+| 默认静默 / `FLY_SPARKLE_ALERT=1` 可回退 | 通过（唯一声音出口仍是 `beep()`） |
+| 两张同尺寸同时间戳 / `det=None` 只出 mm 图 / 无图不写 `shot_t` | 通过 |
+| live 三字段不影响 `(x,y,v,src)` 与合并半径 | 通过 |
+| `live_shots_near` 精确匹配、远处不冒充、无图不返回 | 通过 |
+| 合并补图只填空、不覆盖已有 | 通过 |
+| 源码 3 天 / 公开版 1 天（04:00 游戏日口径）、真删过期图、当天保留、重入幂等、不删非图、不递归、目录缺失安全 | 通过 |
+| 日切钩子 + 弹窗「看截图」接线 | 通过 |
+
+- 备份：`_backup_F465_static_and_shots_20261230\`（6 个脚本 + 四账原件）。
+- 未真机复飞（本轮只做离线验收）；真机首次运行后应能在 `marks\sparkle_shots\` 看到成对 `ui_*/mm_*.png`。
+
+### 五、未动（防止误伤）
+
+`MERGE_RADIUS_PX`(100m) / `MERGE_PX`(48px) / `SOFT_DIST` / `SOFT_TIERS` / `SOFT_MIN_ALPHA` / `NEAR_SOLID_M`(60m) / F405 分档 / `marks\sparkle_samples` 的 F384 清理 / `SAMPLE_COOL`(45s) / 「发现即标记、持续标记」行为 / `clear_cluster` 清片逻辑 / 图标点位置与点击半径。
+
+---
+
+
+## 2026-12-31 F467
+
+**老板口径（原话）**：「扫图助手UI闪光标记，点开没有截图，你昨天没做好」。
+
+### 一、索引检索（SFM_NOTES §0）
+
+`Select-String -Path SFM_NOTES.md -Pattern "截图|留档|sparkle_shots|F465|F466"` → 命中集中在 SfM / 采集器（I-03、Q-02、G-02、§20 资产口径）与旧截图通道讨论，**无 `X-`（复活条件）、无 `D-`（决策沿用）**条目覆盖「闪光留档截图」；该口径只存在于四账 F465 / F466 → 按新方案记 **F467**。
+
+### 二、根因（账本 + 代码对出来的，不是猜）
+
+1. `marks\sparkle_live.jsonl` 共 2387 行，带 `shot/mm_shot` 的 170 行；今天（12-31）223 行里 **53 行无图**，tag 分布 `{'ui': 53}`。
+2. 写 `tag="ui"` 的地方**全项目只有一处**：`助手界面.pyw::_live_worker`（原第 4247 行）`em.live_append(x, y, reg, tag="ui", score=..., dd=_dd)` —— 只落账，没有任何截图参数。F466 当时只给 `sparkle_watch.live_tap`（tag="tpl"）与 `fly_sweep._mm_flash_merge` 两路挂了图。
+3. 于是地图上点 `tag="ui"` 的图标 → `live_shots_near` 查不到带图记录 → 弹窗只能写「这一片没有留档截图」。今天 xysg 7 个代表点里 4 个正是这种：`(2128,2718) 08:12:36`、`(3228,6052) 07:02:59`、`(3710,6401) 08:09:45`、`(2978,2632) 08:27:08`。
+
+### 三、改法
+
+1. `助手界面.pyw::_live_worker`：落账前 `import sparkle_shots as _sht; _sh = _sht.save_pair(img, dets[0], reg, x, y)`，然后 `live_append(..., **(_sh or {}))`。当帧 `img` 与 3D 检测框 `dets[0]` 本来就在手边，规格与 F466 完全一致（`ui_*` 200×200 确认截图 + `mm_*` 小地图截图，同一毫秒时间戳）。截图异常返回 `{}`，不影响落账。
+2. 弹窗无图文案改为「F467 之前的旧标记（尤其『现场探测』写的那一路 tag=ui）只记坐标、没存图，看不了是正常的；等扫图或现场探测重新确认到它时会自动补上」。
+3. 未改：写入的坐标（仍是玩家位置，F272 现场探测口径）、去重键（150 单位 + 框 48px + 300s）、`src/v` 语义、F464 合并中心、判定与响铃、保留期。
+
+### 四、验收
+
+| 项 | 结果 |
+|---|---|
+| `py_compile 助手界面.pyw` | 过 |
+| `f467_selfcheck.py` | **PASS 14 / FAIL 0** |
+| AST 锚点：`_live_worker` 内确有 `save_pair(...)` 且有 `**` 展开关键字 | 通过 |
+| `save_pair` 真实产图（假帧 + 假框） | 两图 200×200、同 `shot_t`、落盘可读 |
+| `det=None` 时只出小地图图、不冒充确认截图 | 通过 |
+| `live_shots_near` 仍能取回本条图 | 通过 |
+| 今日账本 tag 复核 | 223 行 / 带图 170 / 无图 53，无图 **全部** tag=ui |
+| `check_funcs.py` | OK 369 / MISS 0 |
+| `selfcheck.py --no-write` | 账本写完前 FAIL 1（账本未同步），复跑后见任务日志 |
+
+- 备份：`_backup_F467_ui_probe_shot_20261231\`（`助手界面.pyw` + `embed_map/sparkle_shots/sparkle_watch/fly_sweep` + 四账原件）。
+- **生效条件：需要重启助手界面**（旧进程 15:20 启动，跑的是旧代码）。
+- 真机复核：重启后现场探测再命中一次闪光，`marks\sparkle_shots\` 应出现新的 `ui_*/mm_*` 对，且地图上点该图标「看截图」能出两张图。

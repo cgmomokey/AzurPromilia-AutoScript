@@ -202,8 +202,22 @@ SOFT_ALPHA = 0.74             # ★F308 半透明虚标的整体不透明度（�
 #   非虚标（v=1 小地图已确认的精确标）一律不透明，不受本表影响。
 #   调参：FLY_SOFT_DIST="100:0.74,150:0.18,99999:0.10"（键=距离上限米，值=不透明度）
 #        FLY_SOFT_TIERS="3:0.74,4:0.18,5:0.10"（键=字符数下限，值=不透明度）
-SOFT_DIST_DEFAULT = "100:0.74,150:0.18,99999:0.10"
-SOFT_TIERS_DEFAULT = "3:0.74,4:0.18,5:0.10"
+# ★ F406（2026-12-26 老板第 2 问）：这两档整体提亮。
+#   老板原话「2290.2802 这两个点的透明度太低了，肉眼几乎无法识别，透明度增加」。
+#   实测：(2290,2802) 的 gap=118.8m 落 0.18 档、(2248,2666) gap=105.5m 也落 0.18 档，
+#   叠上簇内取最远距离的规则 → 看着就像"标了个 2 但什么紫色标记都没有"。
+#   新口径：<=100m 0.90（略高于旧 0.74）；100~150m 0.62（旧 0.18，主要修这一档）；
+#   >150m 0.45（旧 0.10）。另加 SOFT_MIN_ALPHA 硬底限，任何分档都不许低于它。
+SOFT_DIST_DEFAULT = "100:0.90,150:0.62,99999:0.45"
+SOFT_TIERS_DEFAULT = "3:0.90,4:0.62,5:0.45"
+SOFT_MIN_ALPHA = 0.45
+
+# ★ F406（2026-12-26 老板第 2 问）：「飞进 60m 就该实标」。近距离实测点可以顶替
+#   100m 合并半径里那条远处的虚标锚点。调参：FLY_NEAR_SOLID_M="60"
+try:
+    NEAR_SOLID_M = float(os.environ.get("FLY_NEAR_SOLID_M", "60") or 60)
+except Exception:
+    NEAR_SOLID_M = 60.0
 
 
 def _soft_tiers():
@@ -260,20 +274,20 @@ def soft_alpha_for(dd_len=0, gap_m=None):
             if g <= lim:
                 a = v
                 break
-        return a
+        return max(a, SOFT_MIN_ALPHA)      # ★ F406：不许淡到肉眼看不见
     try:
         n = int(dd_len or 0)
     except Exception:
         n = 0
     if n <= 0:
-        return SOFT_TIERS[0][1]
+        return max(SOFT_TIERS[0][1], SOFT_MIN_ALPHA)
     a = SOFT_TIERS[0][1]
     for k, v in SOFT_TIERS:
         if n >= k:
             a = v
         else:
             break
-    return a
+    return max(a, SOFT_MIN_ALPHA)
 FLASH_RING = (232, 176, 255)  # 闪光外环：亮紫
 # 传送点（老板 2026-12-08：「把所有传送点位置的小图标和名字放入地图」）
 # 只取这三类，不能把 150~200 个「出生与传送落点」全画上，否则图标爆炸。
@@ -601,7 +615,209 @@ def live_rows_ex():
     return out
 
 
-def merge_live_candidates(cx, cy, region="", radius_m=None, day_only=True):
+# ★ F470（2026-12-31 老板「点开的弹窗没写地址吗？比如在哪个传送门的区域」）：
+#   给闪光弹窗提供「最近的可传送节点」文案（星脉节点 / 简易节点 / BOSS 点 / 传送点）。
+#   数据只读 marks/nodes_<region>.json —— 就是 node_plan.py 按 M 大地图传送点分区的那份，
+#   坐标系与闪光点同一套（AP 画布 0..8192），距离按 M_PER_UNIT 换算成米。
+#   只做文案，不参与任何判定，不动账本。
+NODES_CACHE = {}
+
+
+def nodes_of(region="fls"):
+    """读 marks/nodes_<区域>.json 的节点清单，返回 [{name,type,x,y}]，带进程内缓存。读不到返回 []。"""
+    key = str(region or "fls")
+    if key in NODES_CACHE:
+        return NODES_CACHE[key]
+    out = []
+    path = os.path.join(FLY_DIR, "marks", "nodes_%s.json" % key)
+    try:
+        with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        NODES_CACHE[key] = out
+        return out
+    for nd in ((data or {}).get("nodes") or []):
+        if not isinstance(nd, dict):
+            continue
+        try:
+            out.append({"name": str(nd.get("name") or "节点"),
+                        "type": str(nd.get("type") or ""),
+                        "x": float(nd["x"]), "y": float(nd["y"])})
+        except (KeyError, TypeError, ValueError):
+            continue
+    NODES_CACHE[key] = out
+    return out
+
+
+# ★ F471（2026-12-31 老板「区域名字你乱标呢，比如 2128.718，明明是帝纳图姆传送点区域，
+#   你标记到了狼嚎平原，读取索引，如果无法认清，就别标记了，反而不出问题」）：
+#   区域名改读权威 POI 账 marks/tp_truth.json（APbetterMap POI + 闭式标定，含 lng/lat），
+#   不再用 node_plan 的 marks/nodes_<区域>.json。两条硬证据：
+#     ① 两份节点表坐标口径不一致 —— nodes_fls.json 是 (x=lng, y=8192-lat)，
+#        nodes_xysg.json 实际存的是 (x=lat, y=lng)；拿 xysg 那份去比同一套闪光坐标，
+#        (2128,2718, region=xysg) 的最近点被判成「狼嚎平原·星脉节点」，真值是
+#        「帝那图姆·简易节点」132m（tp_truth 口径）。
+#     ② nodes_fls.json 里 13 个节点名字就叫「传送点」（POI 无名点），标出来没有区域含义。
+#   再加距离门限 TP_MAX_M：超过 250m 一律当「认不清」，返回 None，界面就不写区域行；
+#   宁可少一行字，也不标一个错的区域名。只做文案，不参与判定、不动账本。
+TP_MAX_M = 250.0
+TP_CACHE = {}
+TP_TRUTH = os.path.join(FLY_DIR, "marks", "tp_truth.json")
+
+
+def tps_of(region="fls"):
+    """★ F471：读 marks/tp_truth.json 的可传送点清单（只读 + 进程内缓存）。
+
+    返回 [{name,type,x,y}]，坐标换成与闪光账同一套画布口径（x=lng, y=8192-lat），
+    type=teleport（星脉节点 / 简易节点）或 boss（可传送的地区首领 / 幻兽）。
+    读不到、区域不在账里一律返回 []，不回退去猜。
+    """
+    key = str(region or "fls")
+    if key in TP_CACHE:
+        return TP_CACHE[key]
+    out = []
+    try:
+        with open(TP_TRUTH, "r", encoding="utf-8-sig", errors="replace") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        TP_CACHE[key] = out
+        return out
+    node = ((data or {}).get("maps") or {}).get(key)
+    if not isinstance(node, dict):
+        TP_CACHE[key] = out
+        return out
+    for grp, kind in (("teleports", "teleport"), ("boss_teleports", "boss")):
+        for it in (node.get(grp) or []):
+            if not isinstance(it, dict):
+                continue
+            name = str(it.get("name") or "").strip()
+            if not name:
+                continue
+            try:
+                lng = float(it["lng"])
+                lat = float(it["lat"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            out.append({"name": name, "type": kind,
+                        "x": lng, "y": 8192.0 - lat})
+    TP_CACHE[key] = out
+    return out
+
+
+def nearest_tp(x, y, region="fls", max_m=None):
+    """★ F470／F471：离 (x, y) 最近的可传送点，返回 {name,type,x,y,d_m} 或 None。
+
+    数据源＝marks/tp_truth.json（权威 POI 账，见 tps_of），世界坐标口径与 live_shots_near
+    一致（AP 画布单位），d_m 已换成米。★ F471：默认超过 TP_MAX_M=250m 直接返回 None ——
+    认不清就不标，界面只显示坐标行。只读，不改账本。
+    """
+    try:
+        px, py = float(x), float(y)
+    except (TypeError, ValueError):
+        return None
+    limit = TP_MAX_M if max_m is None else float(max_m)
+    best = None
+    for nd in tps_of(region):
+        d = math.hypot(nd["x"] - px, nd["y"] - py)
+        if best is None or d < best[0]:
+            best = (d, nd)
+    if best is None:
+        return None
+    d, nd = best
+    if limit > 0 and d * M_PER_UNIT > limit:
+        return None
+    return {"name": nd["name"], "type": nd["type"],
+            "x": nd["x"], "y": nd["y"], "d_m": d * M_PER_UNIT}
+
+
+def live_shots_near(x, y, t="", radius_m=30.0, limit=8, fallback_m=0.0):
+    """★ F466：找一个闪光标记对应的留档截图记录（给「点图标 → 看截图」弹窗用）。
+
+    ★ F468（2026-12-31 老板「今天截图数据还保留着，修好就应该载入今天的数据」）：
+      紧挨半径内一条带图记录都没有时，允许再按 `fallback_m`（米，> radius_m 才生效）
+      捞一次**邻近**的当天留档图，返回项带 `fb=True` 与 `d_m`（实际距离，米），
+      由界面如实标注「本条当时没存图，下面是邻近 xx m 的图，仅供参考」。
+      `fallback_m=0`（默认）时行为与 F466 完全一致：只按 radius_m，不拿邻点充数。
+
+    弹窗里点的是「100m 合并后的**代表点**」，背后通常还有若干条原始记录，所以匹配分三档：
+      1) 时间戳精确命中：代表点的 id 就是记录时间字符串（`str(moment)`），优先取它，
+         这样同一簇里多个点时，点到哪一条就显示哪一条；
+      2) 半径内最近的：按 `radius_m`（默认 30m，够覆盖合并误差）找带图的记录；
+      3) 都没有就返回空列表 —— 弹窗如实写「这一片没有留档截图」，不猜、不拿邻点的图充数。
+
+    返回 [{t,x,y,shot,mm_shot,shot_t,age_s,v,src,gap_m,score,tag}]，时间最近的在前面。
+    只读，不改账本。
+    """
+    rows = live_rows_ex()
+    if not rows:
+        return []
+    t = str(t or "").strip()
+    try:
+        px, py = float(x), float(y)
+    except (TypeError, ValueError):
+        return []
+
+    def _collect(rad_m, is_fb):
+        try:
+            r_px = max(1.0, float(rad_m) / float(M_PER_UNIT))
+        except (TypeError, ValueError, NameError):
+            r_px = 40.0
+        now = time.time()
+        acc = []
+        for it in rows:
+            if not it:
+                continue
+            try:
+                ix, iy = float(it["x"]), float(it["y"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            d = math.hypot(ix - px, iy - py)
+            if d > r_px:
+                continue
+            if not (it.get("shot") or it.get("mm_shot")):
+                continue
+            exact = bool(t) and str(it.get("t") or "").strip() == t
+            age = None
+            try:
+                st = str(it.get("shot_t") or "")
+                if st:
+                    age = max(0.0, now - time.mktime(time.strptime(st[:15], "%Y%m%d_%H%M%S")))
+            except (ValueError, TypeError):
+                age = None
+            acc.append({"t": str(it.get("t") or ""), "x": ix, "y": iy,
+                        "shot": str(it.get("shot") or ""), "mm_shot": str(it.get("mm_shot") or ""),
+                        "shot_t": str(it.get("shot_t") or ""), "age_s": age,
+                        "v": it.get("v"), "src": str(it.get("src") or ""),
+                        "gap_m": it.get("gap_m"), "score": it.get("score"),
+                        "tag": str(it.get("tag") or ""),
+                        "d_m": d * M_PER_UNIT, "fb": is_fb,
+                        "_d": d, "_ex": exact})
+        return acc
+
+    # ★ F468：先按紧挨半径找；一条都没有、且给了 fallback_m 时，再按邻近半径捞一次
+    out = _collect(radius_m, False)
+    if not out:
+        try:
+            _fb = float(fallback_m or 0.0)
+        except (TypeError, ValueError):
+            _fb = 0.0
+        try:
+            _base = float(radius_m)
+        except (TypeError, ValueError):
+            _base = 30.0
+        if _fb > _base:
+            out = _collect(_fb, True)
+    if not out:
+        return []
+    out.sort(key=lambda r: (0 if r["_ex"] else 1, r["_d"]))
+    for r in out[:limit]:
+        r.pop("_d", None)
+        r.pop("_ex", None)
+    return out[:limit]
+
+
+def merge_live_candidates(cx, cy, region="", radius_m=None, day_only=True, shots=None,
+                          extra=None):
     """★ F292（2026-12-16 老板口径）：小地图看到标记 → 把圈内候选全部合并成一个已验标记。
 
     老板原话：「有小地图标记就把圈内的标记全部合并进去」「合并半径 100m」
@@ -615,6 +831,16 @@ def merge_live_candidates(cx, cy, region="", radius_m=None, day_only=True):
       - 改写前先把整理个 sparkle_live.jsonl 备份成 `sparkle_live.jsonl.bak_F292_<ts>`，
         再写临时文件 + os.replace 原子替换，避免半截文件。
     返回 {"merged": 合并条数, "cand": 半径内候选数, "bak": 备份路径或空, "radius_m": 半径}
+
+    ★ F466（2026-12-30 老板口径）：shots={"shot":确认截图,"mm_shot":小地图截图,"shot_t":时间戳}，
+      由调用方（小地图本轮落账那一帧）传进来。被合并的旧候选如果本身没有图（产生于截图功能
+      上线之前，或 3D UI 落账时那次没截上），就顺手把它补上 —— **只填空位、不覆盖已有**，
+      免得把老证据冲掉。图只是附加证据字段，不参与合并半径、中心与 v/src 判定。
+
+    ★ F472（2026-12-31 老板口径）：extra={"dist_ocr":当帧 OCR 真米数,"dist_conf":...,"dist_why":...,
+      "pos_src":"mm"}。被合并的旧候选坐标已改写成小地图解算位置，它自带的米数就对应不到这个
+      新坐标了，所以 dist_ocr 这里**覆盖写**（不是补空位）；取不到真米数时不动原字段，
+      让 gap_m 继续兜底。
     """
     r_m = float(radius_m if radius_m is not None else MERGE_RADIUS_M)
     r_px = r_m / M_PER_UNIT
@@ -668,6 +894,30 @@ def merge_live_candidates(cx, cy, region="", radius_m=None, day_only=True):
         it["v"] = 1
         it["src"] = "mm"
         it["mr"] = round(r_m, 1)
+        # ★ F472：把这一帧的 OCR 真米数一并写进来（落点已换成小地图位置，米数必须同步换）
+        if extra:
+            try:
+                _eo = extra.get("dist_ocr")
+            except AttributeError:
+                _eo = None
+            if _eo:
+                it["dist_ocr"] = int(_eo)
+                it["dist_conf"] = float(extra.get("dist_conf") or 1.0)
+                it["dist_why"] = str(extra.get("dist_why") or "mm_merge")
+            try:
+                if extra.get("pos_src"):
+                    it["pos_src"] = str(extra.get("pos_src"))
+            except AttributeError:
+                pass
+        # ★ F466：把本轮小地图这一帧的截图补给被合并的旧候选（只补空位）
+        if shots:
+            for _k4 in ("shot", "mm_shot", "shot_t"):
+                try:
+                    _v4 = shots.get(_k4)
+                except AttributeError:
+                    _v4 = None
+                if _v4 and not it.get(_k4):
+                    it[_k4] = str(_v4)
         merged += 1
     if merged:
         tmp = LIVE_PATH + ".tmp_F292"
@@ -692,7 +942,8 @@ def merge_live_candidates(cx, cy, region="", radius_m=None, day_only=True):
 
 def live_append(x, y, region="", tag="ui", score=None, dd=None,
                 v=None, src=None, conf_m=None, obs_x=None, obs_y=None,
-                x0=None, y0=None, az=None, extra=None):
+                x0=None, y0=None, az=None, extra=None,
+                shot=None, mm_shot=None, shot_t=None):
     """助手 UI 现场探测命中时追加一行（append，不覆盖别人）。返回是否写入成功。
 
     ★ F271（2026-12-13）：落账时顺手把「该点到最近闪光调查点的距离」写成 gap_m，
@@ -755,6 +1006,13 @@ def live_append(x, y, region="", tag="ui", score=None, dd=None,
                     rec[str(_k2)] = _v2
         except (TypeError, ValueError):
             pass
+    # ★ F466（2026-12-30 老板口径）：落账时顺手留两张 200×200 小图当事后回溯证据 ——
+    #   shot=确认截图（闪光图标 + 白色距离数字）、mm_shot=小地图截图、shot_t=两者共用的时间戳。
+    #   只加字段：不改落点、不改 v/src 语义、不参与 sparkle_canvas_points 的合并计算。
+    #   路径一律相对 fly_sweep 目录存（整个项目目录搬走也不坏），读的时候用 sparkle_shots.resolve()。
+    for _k3, _v3 in (("shot", shot), ("mm_shot", mm_shot), ("shot_t", shot_t)):
+        if _v3:
+            rec[_k3] = str(_v3)
     try:
         _g = _sparkle_nearest_anchor_m(region or "xysg", float(x), float(y))
         if _g is not None:
@@ -1310,6 +1568,11 @@ def sparkle_canvas_points(region=None, day_only=True):
     _lv_dd = {}
     # ★ F405：同时收「坐标 → 现场记录的玩家距离 gap_m（米）」，作为虚标减淡的主档位。
     _lv_gap = {}
+    # ★ F472（2026-12-31 老板拍板：「以现在这个实际的截图，OCR 确认的米数 m 数字为判断点」）
+    #   再收一张「坐标 → 当帧截图 OCR 读出的真米数 dist_ocr」。
+    #   gap_m 是到官方闪光调查点的距离，**不是** UI 图标下方那个数字；判据必须只认这个 m。
+    #   只收有效读数：dist_ocr > 0 且（若带 dist_conf）不低于 0.70，读不准的一律不进这张表。
+    _lv_ocr = {}
     try:
         for _r in live_rows_ex():
             try:
@@ -1319,16 +1582,139 @@ def sparkle_canvas_points(region=None, day_only=True):
                     _lv_dd[_k] = int(_r.get("dd") or 0)
                 if _r.get("gap_m") is not None:
                     _lv_gap[_k] = float(_r.get("gap_m"))
+                if _r.get("dist_ocr") is not None:
+                    _oc = float(_r.get("dist_ocr") or 0)
+                    _cf = _r.get("dist_conf")
+                    if _oc > 0 and (_cf is None or float(_cf) >= 0.70):
+                        _lv_ocr[_k] = _oc
             except (KeyError, TypeError, ValueError):
                 continue
     except Exception:
         _lv_v = {}
         _lv_dd = {}
         _lv_gap = {}
+        _lv_ocr = {}
     _vmap = {}
     _dmap = {}
     _gmap = {}
     _lrows_all = live_rows()
+
+    def _eff(_ck):
+        """★ F472：取一个点的「判断米数」—— 截图 OCR 真米数优先，缺了才退 gap_m。
+
+        优先级：运行期覆盖表 _gmap（存的就是算好的有效米数）→ 账本 dist_ocr → gap_m。
+        三个都没有返回 None（调用方按 999999 最差处理，与 F464 一致）。
+        gap_m 仍然保留：它是「到官方闪光调查点的距离」，只作缺 OCR 时的兜底与减淡参考，
+        不再冒充 UI 图标下方那个数字。
+        """
+        for _src in (_gmap.get(_ck), _lv_ocr.get(_ck), _lv_gap.get(_ck)):
+            if _src is not None:
+                try:
+                    return float(_src)
+                except (TypeError, ValueError):
+                    continue
+        return None
+
+    def _effk(_ck):
+        """★ F472：取「(判断米数, 是否真米数)」—— kind=1 表示这个数是截图 OCR 读出来的 m，
+        kind=0 表示是 gap_m 兜底值（到官方闪光调查点的距离，不是 UI 图标下方那个数字）。
+
+        同簇比较时必须区分这两种量：m 和 gap_m 是两套尺子，混着比就是 DEV_NOTES 里
+        记过的「口径混用」。有真米数的一方永远优先，两者都有或都没有时才比数值。
+        """
+        _gm = _gmap.get(_ck)
+        _oc = _lv_ocr.get(_ck)
+        if _gm is not None:
+            try:
+                _gv = float(_gm)
+            except (TypeError, ValueError):
+                _gv = None
+            if _gv is not None:
+                _same = (_oc is not None and abs(_gv - float(_oc)) < 1e-6)
+                return (_gv, 1 if _same else 0)
+        if _oc is not None:
+            try:
+                return (float(_oc), 1)
+            except (TypeError, ValueError):
+                pass
+        _gp = _lv_gap.get(_ck)
+        if _gp is not None:
+            try:
+                return (float(_gp), 0)
+            except (TypeError, ValueError):
+                pass
+        return (None, 0)
+
+    def _better(_a, _b):
+        """★ F472：同簇里 _a 是否该压过 _b（True=a 当中心）。规则只有三条：
+        ① 有真米数 m 的一方优先于只有 gap_m 的一方；
+        ② 同类量比数值，小的优先；
+        ③ 完全取不到米数的一方按最差处理（与 F464 的 999999 一致）。
+        持平返回 False —— 同米数保留先到的那条，与 F464 相同。
+        """
+        _va, _ka = _effk(_a)
+        _vb, _kb = _effk(_b)
+        if _va is None and _vb is None:
+            return False
+        if _va is None:
+            return False
+        if _vb is None:
+            return True
+        if _ka != _kb:
+            return _ka > _kb
+        return _va < _vb
+
+    def _collapse(_ci):
+        """★ F464（2026-12-29）：把 100m 邻域内互相重叠的簇收敛成唯一中心（米数最小者）。
+
+        旧逻辑判同簇靠「首个命中」，而吸附键（sparkle_anchor）会把两个点算到不同
+        锚点上，于是同一片区域内可能同时留下两个锚点 —— 地图上同一个闪光冒出两个
+        图标，且中心未必是米数最小的那个。老板口径是「范围内的合并到一个，合并点为
+        簇内米数最少者」，这里只补这一步：邻域内反复让米数大的一边让位，直到只剩一个。
+        只比米数（缺米数视为最差），不碰任何阈值常量。
+        ★ F472：这里的「米数」统一走 _eff() —— 有截图 OCR 真米数就只认 m，
+          gap_m 只在读不到 m 时兜底（12-31 前这里实际比的是 gap_m，属口径错位）。
+        """
+        _lvg = _lv_gap
+        _moved = True
+        while _moved:
+            _moved = False
+            _i = 0
+            while _i < len(out):
+                if _i == _ci or out_reg[_i] != out_reg[_ci]:
+                    _i += 1
+                    continue
+                if math.hypot(float(out[_ci][0]) - float(out[_i][0]),
+                              float(out[_ci][1]) - float(out[_i][1])) > LIVE_MERGE_PX:
+                    _i += 1
+                    continue
+                _ck_ci = (round(float(out[_ci][0]), 1), round(float(out[_ci][1]), 1))
+                _ck_i = (round(float(out[_i][0]), 1), round(float(out[_i][1]), 1))
+                # ★ F472：比较统一走 _better()——真米数 m 优先，gap_m 只跟 gap_m 比
+                _drop = _ci if _better(_ck_i, _ck_ci) else _i   # 米数大的让位（同米数留先到的）
+                _keep = _i if _drop == _ci else _ci
+                _ck_del = _ck_ci if _drop == _ci else _ck_i
+                _ck_keep = _ck_i if _drop == _ci else _ck_ci
+                _v_keep = max(int(_vmap.get(_ck_ci, 0) or 0), int(_vmap.get(_ck_i, 0) or 0))
+                _dd_keep = [v for v in (_dmap.get(_ck_ci), _dmap.get(_ck_i)) if v is not None]
+                if _drop == _ci:                              # 邻居更近 → 它接手当中心
+                    out[_ci] = out[_i]
+                    out_reg[_ci] = out_reg[_i]
+                    out_key[_ci] = out_key[_i]
+                for _mp in (_vmap, _dmap, _gmap):
+                    _mp.pop(_ck_del, None)
+                # ★ F464：被并掉的锚点不能带走「实标」和别人更近的字符数
+                _vmap[_ck_keep] = _v_keep
+                if _dd_keep:
+                    _dmap[_ck_keep] = min(_dd_keep)
+                out.pop(_drop)
+                out_reg.pop(_drop)
+                out_key.pop(_drop)
+                _ci = (_keep if _keep < _drop else _keep - 1)
+                _moved = True
+                break
+        return _ci
+
     for moment, x, y, reg in _lrows_all:
         # ★ F273：同样按坐标反查归属 —— 旧 live 记录的 region 是界面状态兜底值，
         #   实测过半与坐标锚点矛盾，直接信它会把点画到另一张图上。
@@ -1377,13 +1763,58 @@ def sparkle_canvas_points(region=None, day_only=True):
             blk.append({"t": str(moment), "x": round(float(x), 1), "y": round(float(y), 1),
                         "poi": _hit[0], "d_m": round(_hit[1], 2), "src": "live"})
             continue
-        near = False
+        # ★ F464（2026-12-29）：100m 内可能已存在多个锚点（吸附键不同会绕过「首个命中」），
+        #   这里按老板口径取「闪光标记下方米数最少」的那个当合并基准，缺 gap_m 视为最差。
+        near = -1
+        _ck_near = None
         for _i in range(len(out)):
             if out_reg[_i] == r and math.hypot(out_key[_i][0] - _kx,
                                                out_key[_i][1] - _ky) <= LIVE_MERGE_PX:   # 100m 圆形半径
-                near = True
-                break
-        if near:
+                _ck_sel = (round(float(out[_i][0]), 1), round(float(out[_i][1]), 1))
+                # ★ F472：选簇内代表点也走 _better()（有真米数的一方优先于只有 gap_m 的）
+                if near < 0 or _better(_ck_sel, _ck_near):
+                    near = _i
+                    _ck_near = _ck_sel
+        if near >= 0:
+            # ★ F406（2026-12-26 老板第 2 问）：近距实测点要能「升标顶替」远处虚标。
+            #   病根：老板原话「100m 外发现时是淡淡的很透明，飞进 60m 就该实标；如果 60m 的
+            #   标记被融进 100m 的透明标记里，也会发生图标肉眼看不到的情况」——旧逻辑这里
+            #   一句 continue，新观测点连坐标都不许进表：实测 (2248,2666) 与 (2290,2802)
+            #   相距 43.4m，后者永远被前者吃掉，簇锚点一直停在旧位置、一直按旧的远距离档位
+            #   画淡标，于是"标了个 2 但看不见紫色标记"。
+            #   改法（只动近距离、不碰旧口径）：
+            #     · 新点与已有点实测距离 <= NEAR_SOLID_M(默认 60m)：用新点替换锚点（坐标更准、
+            #       离玩家更近），验证级别直接顶到 1（实标），透明度不再走虚标分档；
+            #     · >60m：仍只保留先到的那条，绝不让远点被近点"提亮"（F405 口径不动）。
+            _ck_new = (round(float(x), 1), round(float(y), 1))
+            _ck_old = (round(float(out[near][0]), 1), round(float(out[near][1]), 1))
+            # ★ F464（2026-12-29 老板口径）：簇合并点 = 簇内「闪光标记下方米数最少」的那个点。
+            #   老板原话「合并点为簇内，闪光标记下方米数最少的那个为中心」——米数小 = 更精确。
+            #   旧口径（F461/F462）两处硬伤，实测已复现：
+            #     1) F462 判据查错键：`_gmap.get(_ck_new)` 查的是新点自己的坐标键，新坐标首次
+            #        出现必然取不到 → 兜底 999 → 条件恒真，等于完全没生效；于是 (3688,2532)
+            #        160.8m、(1688,5028) 164.5m、(1792,5138) 144.5m 这些远点照样实标。
+            #     2) 60m 距离门把正常序列卡死：新观测只要离旧锚点图上 >60m 就进不来，哪怕
+            #        米数小得多；实测 32.1m 被 99.7m 吞掉、128.0m 被 140.7m 顶替。
+            #   新判据：同簇内**只比米数，不比图上距离**，米数小者当中心（严格更小才换，
+            #   同米数保留先到的）；实标与否由锚点自身米数决定（<=NEAR_SOLID_M 实标，
+            #   否则按 F405 分档画淡标），不再靠"新点离旧点近"来提亮。
+            _g_new = _eff(_ck_new)
+            _g_old = _eff(_ck_old)
+            # ★ F472：顶替判据同 _better()——有真米数的一方压过只有 gap_m 的一方
+            _win = _better(_ck_new, _ck_old)
+            if _win:
+                out[near] = (float(x), float(y), str(moment))
+                out_key[near] = (_kx, _ky)
+                for _mp in (_vmap, _dmap, _gmap):
+                    _mp.pop(_ck_old, None)
+                # 锚点米数达标才实标，簇内米数最小但仍在 60m 外 → 保持虚标（F405 分档）
+                _vmap[_ck_new] = (1 if float(_g_new) <= NEAR_SOLID_M else 0)
+                if _ck_new in _lv_dd:
+                    _dmap[_ck_new] = _lv_dd[_ck_new]
+                _gmap[_ck_new] = float(_g_new)
+            # ★ F464：不论是否顶替，邻域内只留一个中心（米数最小者）
+            _collapse(near)
             continue
         out.append((float(x), float(y), str(moment)))
         out_reg.append(r)
@@ -1391,17 +1822,33 @@ def sparkle_canvas_points(region=None, day_only=True):
         # ★ F292：记下这个现场点的验证级别（0=半透明虚标 / 1=小地图已确认实标）
         try:
             _ck = (round(float(x), 1), round(float(y), 1))
-            _vmap[_ck] = _lv_v.get(_ck, 0)
+            _g_self = _eff(_ck)
+            # ★ F464（2026-12-29）：实标级别只看锚点自身米数，与「这一帧有没有顶替」无关。
+            #   否则同一片区域中心换人时会莫名从实标掉回虚标：实测 32.1m 的点先入表、
+            #   随后被 collapse 换成中心，v 却停在 0，地图上只剩淡淡一层。
+            _vmap[_ck] = (1 if (_g_self is not None and float(_g_self) <= NEAR_SOLID_M)
+                          else _lv_v.get(_ck, 0))
             # ★ F405：同步记下该点的 UI 数字字符数与真实距离，绘制层据此分档减淡
             if _ck in _lv_dd:
                 _dmap[_ck] = _lv_dd[_ck]
-            if _ck in _lv_gap:
-                _gmap[_ck] = _lv_gap[_ck]
+            # ★ F472：这里存的是「有效米数」（OCR 真米数优先、gap_m 兜底），
+            #   绘制层 soft_alpha_for() 与簇标签直接吃它，口径与判据一致。
+            if _g_self is not None:
+                _gmap[_ck] = float(_g_self)
         except Exception:
             pass
+        # ★ F464：新锚点入表后同样收敛邻域（原有重叠锚点让位给米数最小者）
+        _collapse(len(out) - 1)
+    # ★ F464（2026-12-29）：收口。入表顺序、吸附键差异都可能让同一片区域残留两个锚点，
+    #   返回前对每个 center 再收敛一遍，保证「范围内的合并到一个」在结果上恒成立。
+    _cix = 0
+    while _cix < len(out):
+        _cix = _collapse(_cix) + 1
     _SP_CACHE["v"] = _vmap
     _SP_CACHE["dd"] = _dmap
+    # ★ F472：gap 这里存的是「有效米数」（OCR 真米数优先、gap_m 兜底），下游 cluster/绘制直接吃
     _SP_CACHE["gap"] = _gmap
+    _SP_CACHE["ocr"] = _lv_ocr          # 账本里的 OCR 真米数原表（诊断/回看用，只读）
     _SP_CACHE["old_cnt"] = old_cnt
     return out
 
@@ -2244,13 +2691,14 @@ class MapSource(object):
                     b["x"] = b["sx_sum"] / b["n"]
                     b["y"] = b["sy_sum"] / b["n"]
                     b["pts"].append((wx, wy, pid))
-                    if _v == 0:
-                        b["v"] = 0
-                    # ★ F405：簇的减淡档位取簇内**最远**那条（字符数最多 / 距离最大），
-                    #   宁可画淡也不要把远处的点画得跟近处一样醒目。
-                    if _dd > b["dd"]:
+                    if _v == 1:                 # ★ F406：簇内有一条实标就按实标
+                        b["v"] = 1
+                    # ★ F406（2026-12-26 老板第 2 问）：改取簇内**最近**那条的字符数/距离。
+                    #   旧口径取最远（F405 "宁可画淡"）会让近处精确标被远处虚标压淡，
+                    #   正是老板说的"飞进 60m 还被 100m 的透明标记融掉"。
+                    if _dd and (not int(b.get("dd", 0) or 0) or _dd < int(b.get("dd", 0) or 0)):
                         b["dd"] = _dd
-                    if _gp is not None and (b["gap"] is None or _gp > b["gap"]):
+                    if _gp is not None and (b.get("gap") is None or _gp < b["gap"]):
                         b["gap"] = _gp
                     break
             else:
@@ -2576,13 +3024,18 @@ def draw_clusters(img, clusters, outline=(24, 18, 8), glow=FLASH_GLOW,
             if math.hypot(cx - m["x"], cy - m["y"]) <= MERGE_PX:
                 m["n"] += c["n"]
                 m["parts"].append(c)
-                if _cv == 0:          # ★ F292：任一子簇未验证 → 合并后仍是虚标
-                    m["v"] = 0
-                # ★ F405：合并后取最远那条的字符数/距离，避免远的被近的"提亮"
-                if int(c.get("dd", 0) or 0) > int(m.get("dd", 0) or 0):
-                    m["dd"] = int(c.get("dd", 0) or 0)
+                # ★ F406（2026-12-26 老板第 2 问）：合并取「近者优先 + 实标优先」。
+                #   旧口径是 v=0 传染（任一虚标则整簇虚标）+ 取最远 dd/gap，本意是"宁可画淡"，
+                #   但实测后果是：同一颗闪光 100m 外先被看到（虚标），飞进 60m 后小地图确认的
+                #   实标并进来，整簇反而被远处那条压成虚标淡点 → 老板说的"图标肉眼看不到"。
+                #   现在：簇内只要有一条实标就按实标画；dd/gap 取更近的值。
+                if _cv == 1:
+                    m["v"] = 1
+                _cd = int(c.get("dd", 0) or 0)
+                if _cd and (not int(m.get("dd", 0) or 0) or _cd < int(m.get("dd", 0) or 0)):
+                    m["dd"] = _cd
                 _cg = c.get("gap")
-                if _cg is not None and (m.get("gap") is None or float(_cg) > float(m["gap"])):
+                if _cg is not None and (m.get("gap") is None or float(_cg) < float(m["gap"])):
                     m["gap"] = float(_cg)
                 break
         else:

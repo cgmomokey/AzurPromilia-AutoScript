@@ -1198,13 +1198,31 @@ SPARKLE_ALERT_MODE = "audio"     # 'audio'=走音响/默认音频设备（异步
 SPARKLE_ALERT_WAV = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                  "assets", "sparkle_alert.wav")   # 放这个文件就优先播它
 
+# ★ F465（2026-12-30 老板「只响铃，不再截图，把铃声关闭了」）：
+#   命中提示音**默认关闭**。F465 之后每个命中都会当场落 sparkle_live 并在地图上打点、
+#   弹窗里还能翻确认截图，声音已经没用了，半夜挂机时反而吵人。
+#   需要恢复：环境变量 FLY_SPARKLE_ALERT=1（或把下面的常量改 True），全项目声音出口只有
+#   beep() 这一个函数，改一处即全静默，不需要动任何调用点。
+SPARKLE_ALERT_ON = False
+
+
+def alert_on():
+    """当前是否允许响铃。默认 False（静默）；FLY_SPARKLE_ALERT=1 打开。"""
+    v = os.environ.get("FLY_SPARKLE_ALERT")
+    if v is None or str(v).strip() == "":
+        return bool(SPARKLE_ALERT_ON)
+    return str(v).strip().lower() not in ("0", "false", "off", "no", "none")
+
 
 def beep(strong=True):
-    """命中提示音：强命中两声，弱命中一声。
+    """命中提示音：强命中两声，弱命中一声。**默认静默（F465）**。
 
     F269：默认走音频设备（音响），异步播放不阻塞探针线程；`SPARKLE_ALERT_MODE='speaker'`
     恢复原来的 winsound.Beep 蜂鸣（主板小喇叭 / 声卡合成尖音，听着像手机）。
+    F465：最前面先判 alert_on()，关着时直接 return，连兜底蜂鸣也不发。
     """
+    if not alert_on():
+        return
     try:
         import winsound
         if SPARKLE_ALERT_MODE == "speaker":
