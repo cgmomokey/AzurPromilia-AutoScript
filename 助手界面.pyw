@@ -2160,6 +2160,11 @@ class App(object):
             _r = str(_d.get("reg") or "")
             if _v is None or not _r:
                 return
+            # ★ F478（2027-01-02）：运行态文件只收白名单区域代号。
+            #   cov_live.json 是 fly_sweep 侧脱困闸②的数据源，脏值进来会被当成
+            #   "另一张图"去比阈值。只允许 fls/xysg/xll，其它一律不落盘。
+            if _r not in ("xysg", "fls", "xll"):
+                return
             _now = time.time()
             if (_now - float(getattr(self, "_cov_live_wt", 0.0) or 0.0)) < float(min_gap):
                 return

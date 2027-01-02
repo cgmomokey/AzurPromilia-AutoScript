@@ -3259,6 +3259,10 @@ _fp = None
 #   而飞行任务本身是按 --region 组织的，REC_KEY 就是真值 —— 界面拿它兜底切图最可靠。
 #   注意：本文件只写"区域"给界面切图用，**不参与任何坐标判定**；飞行逻辑不受影响。
 _RUN_REGION_T = [0.0]
+# ★ F478（2027-01-02 老板）：运行态文件（run_region.json）的**唯一区域白名单**。
+#   与 mapdata.ZONE_WHITELIST 同口径：fls/xysg/xll。写盘前必须过这道闸。
+_ZONE_WHITELIST = ("xysg", "fls", "xll")
+_RUN_REGION_BAD = [None]   # 上一次被挡下的非法代号（同一脏值只提示一次，不刷屏）
 # ★ F347（2026-12-20）：本进程的"任务区是否已确立"标志。
 #   病灶（12-20 08:30:22 实证）：temp/run_region.json 被写成 {"region":"xysg"}，
 #   而主扫描进程的命令行是 --region fls、日志里 F333 也确认"人在 fls、任务区一致"。
@@ -3298,6 +3302,20 @@ def _touch_run_region(force=False, stopped=False):
             _RUN_REGION_T[0] = now
             return
     _RUN_REGION_T[0] = now
+    # ★ F478（2027-01-02 老板）：写盘前的**最后一道白名单闸**。
+    #   上游可能来自 --region、F333 收口、被 import 的旁观进程……只要值不是
+    #   fls/xysg/xll 就绝不落盘。v1.04 那个 `poi\xllxls` 就是"脏值一路走到拼路径"
+    #   的结果，运行态文件再不能收任何非法区域代号。
+    _val = str(_val or "").strip()
+    if _val not in _ZONE_WHITELIST:
+        try:
+            if _val != _RUN_REGION_BAD[0]:
+                _RUN_REGION_BAD[0] = _val
+                print("[区域广播] 拒绝写入非法区域代号 %r（只允许 %s），run_region.json 保持原值"
+                      % (_val, "/".join(_ZONE_WHITELIST)), flush=True)
+        except Exception:
+            pass
+        return
     try:
         _td = os.path.join(LOG_DIR, "temp")
         if not os.path.isdir(_td):

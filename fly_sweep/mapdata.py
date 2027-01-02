@@ -44,10 +44,46 @@ POI_DIR = os.path.join(AP_ROOT, "maps", "poi")
 CACHE_DIR = os.path.join(AP_ROOT, "maps", "cache")
 
 # 区域缩写 -> 地图数据 mapId
+#   ★ F478（2027-01-02 老板）：xll 补进映射。
+#     实测 `maps\poi\tc-200000.js` 一直在包里（109,495 B，region-exploration-data.js
+#     也是同源），但 ZONES 从来只登记 fls/xysg —— 于是任何带 "xll" 的调用都会掉进
+#     `else zone` 那条兜底，被原样拼成 `poi\xll.js`。这里对齐真实资产。
 ZONES = {
     "fls": "tc-101000",   # 弗利斯城邦（第二张图）
     "xysg": "tc-100000",  # 第一张图（含夏露露村、帝那图姆）
+    "xll": "tc-200000",   # 夏露露村（村图，F478 补齐；只用于 POI 数据解析，不当"城邦判区"用）
 }
+
+# 区域代号白名单（对外唯一口径）：只接受这三个缩写。
+ZONE_WHITELIST = ("fls", "xysg", "xll")
+# 全部合法 mapId（ZONES 的值 + 允许直接传 mapId 的调用）
+MAP_IDS = frozenset(ZONES.values())
+
+_MAP_ID_RE = re.compile(r"^tc-\d{6}$")
+
+
+def resolve_map_id(zone, where=""):
+    r"""区域代号（或 mapId）→ POI 数据 mapId；非法值一律抛异常，**绝不拼进路径**。
+
+    ★ F478（2027-01-02 老板）根治：v1.04 报错
+      `[Errno 2] No such file or directory: '...\mapcore\maps\poi\xllxls'`
+      病根就是旧写法 `ZONES[zone] if zone in ZONES else zone`：
+      没登记的脏值（实测 `xllxls`）被原样当文件名，`io.open` 抛 FileNotFoundError，
+      抛出来的只有 C 库那句 Errno 2，看不出是谁传的坏值、也看不出本来想要哪张图。
+      现在：命中缩写走映射；本身就是合法 mapId 的原样返回（兼容老调用）；
+      其它值 raise ValueError，异常里带上调用点（where），日志能直接定位来源。
+    """
+    z = str(zone if zone is not None else "").strip()
+    if not z:
+        raise ValueError("区域代号为空%s —— 拒绝解析 POI 数据文件（合法值：%s）"
+                         % (("（%s）" % where) if where else "", "/".join(ZONE_WHITELIST)))
+    if z in ZONES:
+        return ZONES[z]
+    if z in MAP_IDS or _MAP_ID_RE.match(z):
+        return z
+    raise ValueError("非法区域代号 %r%s —— 只接受 %s 或 mapId（如 tc-100000），"
+                     "拒绝拼成 POI 文件路径"
+                     % (z, ("（%s）" % where) if where else "", "/".join(ZONE_WHITELIST)))
 
 # 传送类别的展示名（数据源里 displayName 就是这两个之一，无名点统一叫"传送点"）
 NAMED_PLACEHOLDER = ("传送点", "")
@@ -104,16 +140,28 @@ _CALIB = {}
 
 
 def load_pack(map_id):
-    """读取并解压 tc-*.js，返回原始 dict（含 points）。"""
+    """读取并解压 tc-*.js，返回原始 dict（含 points）。
+
+    ★ F478（2027-01-02 老板）：拼路径**之前**先校验，读盘**之前**先 isfile。
+      旧实现直接 `io.open(POI_DIR\\<脏值>.js)`，坏值只会换来一句 Errno 2；
+      现在非法值抛带来源的 ValueError，文件缺失抛带绝对路径的 FileNotFoundError。
+    """
     if map_id in _PACK_CACHE:
         return _PACK_CACHE[map_id]
-    path = os.path.join(POI_DIR, map_id + ".js")
+    _mid = str(map_id if map_id is not None else "").strip()
+    if not _MAP_ID_RE.match(_mid):
+        raise ValueError("POI mapId 非法：%r（只接受 tc-加 6 位数字，如 tc-100000），"
+                         "拒绝拼成文件路径；区域代号请先过 resolve_map_id()" % (map_id,))
+    path = os.path.join(POI_DIR, _mid + ".js")
+    if not os.path.isfile(path):
+        raise FileNotFoundError("POI 数据文件不存在: %s（mapId=%s）—— 地图数据不全或路径不对，"
+                                "请核对 mapcore\\maps\\poi" % (path, _mid))
     src = io.open(path, encoding="utf-8").read()
-    m = re.search(r'receive\("%s","([^"]+)"' % re.escape(map_id), src)
+    m = re.search(r'receive\("%s","([^"]+)"' % re.escape(_mid), src)
     if not m:
-        raise ValueError("无法解析 POI 包: %s" % map_id)
+        raise ValueError("无法解析 POI 包: %s（文件 %s）" % (_mid, path))
     data = json.loads(gzip.decompress(base64.b64decode(m.group(1))).decode("utf-8"))
-    _PACK_CACHE[map_id] = data
+    _PACK_CACHE[_mid] = data
     return data
 
 
@@ -198,7 +246,7 @@ def teleports(zone, include_unnamed=None, status=STATUS_OK):
     include_unnamed=True 可强制返回全量。
     status：默认 "ok" 只要真正可传送的点；传 "all" 或状态列表可取 fake/skip 备查。
     """
-    map_id = ZONES[zone] if zone in ZONES else zone
+    map_id = resolve_map_id(zone, "teleports")   # ★ F478：非法代号在这里就抛，不再拼路径
     keep_unnamed = (not IGNORE_UNNAMED) if include_unnamed is None else include_unnamed
     if status == "all" or status is None:
         allowed = None
@@ -247,7 +295,7 @@ def bosses(zone, teleportable_only=False):
     可传送判据（2026-12-05 实测 9/9 成立）：expandId < BOSS_TP_MAX_EXPAND_ID。
     expandId >= 9000 的是金色强敌，面板只有「追踪」，不能传送，teleportable=False。
     """
-    map_id = ZONES[zone] if zone in ZONES else zone
+    map_id = resolve_map_id(zone, "bosses")      # ★ F478：同上，非法代号不拼路径
     out = []
     for p in points(map_id, "boss"):
         x, _, z = p["xyz"]

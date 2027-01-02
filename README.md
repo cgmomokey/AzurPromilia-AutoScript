@@ -1,4 +1,4 @@
-# AzurPromilia-AutoScript · 蓝源扫图助手 v1.02  
+# AzurPromilia-AutoScript · 蓝源扫图助手 v1.04  
 
 **《蓝色星原：旅谣》（Azur Promilia）的本地视觉自动扫图助手。**
 
@@ -19,6 +19,18 @@
 > **不需要 clone 本仓库，不需要安装 Python，不需要另外补文件。**
 
 本仓库放的是源码，方便查看与二次开发。普通用户直接用上面的完整包即可。
+
+> ### 本版更新（v1.04，2027-01-02）
+>
+> - **修掉一个会直接崩的 BUG**：非法区域代号（如 `xllxls`）被当成地图文件名拼进 POI 路径，
+>   报 `[Errno 2] No such file or directory: ...\maps\poi\xllxls`（EXE 里只看到一句 `Failed to execute script 'exe_entry'`）。
+>   现在区域代号只认白名单 `fls` / `xysg` / `xll`，POI 路径只由 `tc-` 加 6 位数字拼出，非法值当场抛明确异常，**不再拼进路径**。
+> - **补登记**：`xll`（夏露露村）→ `tc-200000`，`mapdata.ZONES` 与 `node_plan.MAP_FILE` 都补齐；`xll` 的传送点现在能正常读出来。
+> - **读盘前先 `isfile`**：POI 文件不存在时直接给出完整绝对路径，不再抛裸 `Errno 2`。
+> - **运行态只存干净值**：`run_region.json` / `cov_live.json` 只接受 `fls` / `xysg` / `xll`，脏值拒绝写入。
+> - **崩溃有据可查**：EXE 入口装异常钩子，未处理异常落 `fly_sweep\temp\crash_*.log`（含完整 traceback），弹窗会给出日志路径。
+> - **补齐漏入库模块**：`sparkle_shots.py` / `sparkle_samples_clean.py` / `apm_day_clear.py` 三个主链模块进仓库，从本仓库源码运行不再报缺模块。
+> - 扫描与涂黄的行为口径不变，本轮只修区域代号、崩溃可观测性与漏文件。
 
 ## 一、为什么写这个工具
 

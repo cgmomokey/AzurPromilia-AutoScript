@@ -35,9 +35,41 @@ GRID, SIZE = 512, 8192
 CELL = SIZE // GRID                    # 16 世界单位/格
 
 # region 代码 -> poi 地图文件
-MAP_FILE = {"xysg": "tc-100000", "tc-101000": "tc-101000"}
+#   ★ F478（2027-01-02 老板）：口径与 mapdata.ZONES 对齐。
+#     旧账只有 xysg→tc-100000、tc-101000→tc-101000，xll/fls 都得靠调用方临时注入
+#     （block_done.py 就是自己补 fls 的），漏注入就落到 build 里 "tc-100000" 兜底，
+#     等于把第一张图的数据当别的图用。这里一次补齐三个合法区。
+MAP_FILE = {
+    "xysg": "tc-100000",   # 新芽山谷 / 第一张图
+    "fls": "tc-101000",    # 弗利斯城邦 / 第二张图
+    "xll": "tc-200000",    # 夏露露村（村图；POI 有 tc-200000.js，但 region-exploration-data 未收录）
+    "tc-100000": "tc-100000",
+    "tc-101000": "tc-101000",
+    "tc-200000": "tc-200000",
+}
 # 可传送的 markerType（用户实测：星脉节点、简易节点、BOSS 点都能传送）
 TP_TYPES = ("star_node", "teleport", "boss")
+
+_MAP_FILE_RE = re.compile(r"^tc-\d{6}$")
+
+
+def resolve_map_file(region, where=""):
+    """region 代号（或 mapId）→ POI 地图文件名（不带 .js）。非法值一律抛，绝不拼路径。
+
+    ★ F478：与 mapdata.resolve_map_id 同一口径。旧写法 `MAP_FILE.get(region, "tc-100000")`
+      对任何未知代号都静默回退第一张图 —— 脏值不报错、还拿错图数据继续算，
+      比直接崩更难查。现在未知代号直接抛 ValueError，异常里带调用点。
+    """
+    z = str(region if region is not None else "").strip()
+    if not z:
+        raise ValueError("区域代号为空%s —— 拒绝解析 POI 数据文件（合法值：%s）"
+                         % (("（%s）" % where) if where else "", "/".join(("xysg", "fls", "xll"))))
+    if z in MAP_FILE:
+        return MAP_FILE[z]
+    if _MAP_FILE_RE.match(z):
+        return z
+    raise ValueError("非法区域代号 %r%s —— 只接受 xysg/fls/xll 或 mapId（如 tc-100000）"
+                     % (z, ("（%s）" % where) if where else ""))
 
 
 def imread_u(p):
@@ -52,9 +84,20 @@ def _load_js_json(path):
 
 
 def load_tc(map_file):
-    """tc-xxxx.js 是 base64+gzip 的 points 数据（含 map.lat/lng = AP 世界坐标）。"""
-    raw = open(os.path.join(POI, map_file + ".js"), encoding="utf-8", errors="ignore").read()
-    name = os.path.basename(map_file)
+    """tc-xxxx.js 是 base64+gzip 的 points 数据（含 map.lat/lng = AP 世界坐标）。
+
+    ★ F478：拼路径前校验 mapId 形状，读盘前 isfile；坏值不再换来一句 Errno 2。
+    """
+    _mf = str(map_file if map_file is not None else "").strip()
+    if not _MAP_FILE_RE.match(_mf):
+        raise ValueError("POI mapId 非法：%r（只接受 tc-加 6 位数字，如 tc-100000），"
+                         "拒绝拼成文件路径；区域代号请先过 resolve_map_file()" % (map_file,))
+    _path = os.path.join(POI, _mf + ".js")
+    if not os.path.isfile(_path):
+        raise FileNotFoundError("POI 数据文件不存在: %s（mapId=%s）—— 请核对 mapcore\\maps\\poi"
+                                % (_path, _mf))
+    raw = open(_path, encoding="utf-8", errors="ignore").read()
+    name = os.path.basename(_mf)
     b64 = re.search(r'receive\("%s","([A-Za-z0-9+/=]+)"' % re.escape(name), raw).group(1)
     return json.loads(gzip.decompress(base64.b64decode(b64)).decode("utf-8"))
 
@@ -62,7 +105,17 @@ def load_tc(map_file):
 def load_nodes(map_file):
     """返回 (nodes, outlines, regions)；nodes 为可传送点，outlines 为区域多边形（世界坐标）。"""
     re_data = _load_js_json(os.path.join(POI, "region-exploration-data.js"))
-    regions = re_data["maps"].get(map_file, [])
+    # ★ F478：region-exploration-data.js 只收录 tc-100000/tc-101000 两张图。
+    #   过去这里直接 get(map_file, [])，未收录的图会静默变成"零区域、零节点"，
+    #   上层只能看到一句"没有解析到可传送节点"，看不出是数据源根本没这张图。
+    #   现在把真实收录清单写进异常，别让村图（tc-200000）被误当成"分区算崩了"。
+    _maps = (re_data or {}).get("maps") or {}
+    if map_file not in _maps:
+        raise ValueError(
+            "region-exploration-data.js 未收录地图 %r —— 该文件只收录 %s；"
+            "村图 tc-200000 目前没有区域多边形/节点数据，不能用于分区统计"
+            % (map_file, "/".join(sorted(_maps.keys()))))
+    regions = _maps.get(map_file, [])
     outlines, nodes = [], []
     for r in regions:
         poly = r.get("outline") or []
@@ -132,7 +185,7 @@ def build(region="xysg", block=704, min_valid=0.30, cov=None):
     所以原来只读 png 的路径在当前数据源下必然 SystemExit。这里只多一个入参，
     分区/切块/统计口径一行都不动，仍归 F112 唯一所有。
     """
-    map_file = MAP_FILE.get(region, "tc-100000")
+    map_file = resolve_map_file(region, "node_plan.build")   # ★ F478：不再静默兜底 tc-100000
     nodes, outlines, region_names = load_nodes(map_file)
     if not nodes:
         raise SystemExit("没有解析到可传送节点")
@@ -254,7 +307,11 @@ def main():
     ap.add_argument("--map", dest="mapfile", default=None)
     a = ap.parse_args()
     if a.mapfile:
-        MAP_FILE[a.region] = a.mapfile
+        # ★ F478：命令行 --map 是另一个"任意串进 MAP_FILE"的入口，同样先校验形状。
+        _mf = str(a.mapfile).strip()
+        if not _MAP_FILE_RE.match(_mf):
+            raise SystemExit("--map %s 非法：只接受 tc-加 6 位数字（如 tc-100000）" % (a.mapfile,))
+        MAP_FILE[a.region] = _mf
     res, cov, valid, poly, nodes, nidx = build(a.region, a.block)
     os.makedirs(MARKS, exist_ok=True)
     fp = os.path.join(MARKS, "nodes_%s.json" % a.region)
